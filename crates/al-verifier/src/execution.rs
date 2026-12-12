@@ -41,10 +41,12 @@ fn commande(
                     format!("--memory={MEMOIRE}"),
                     format!("--pids-limit={PROCESSUS}"),
                 ])
+                // Avec réseau : le réseau par défaut du moteur (pasta pour podman 5,
+                // slirp4netns avant) ; sans réseau : aucune interface.
                 .args(if reseau {
-                    ["--network=slirp4netns", "--env=CARGO_NET_OFFLINE=false"]
+                    vec!["--env=CARGO_NET_OFFLINE=false"]
                 } else {
-                    ["--network=none", "--env=CARGO_NET_OFFLINE=true"]
+                    vec!["--network=none", "--env=CARGO_NET_OFFLINE=true"]
                 })
                 .arg(format!("--volume={}:{MONTAGE}:Z", brique.display()))
                 // Un cache de dépendances par brique : une brique ne peut pas
