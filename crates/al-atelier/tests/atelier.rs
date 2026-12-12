@@ -22,6 +22,8 @@ reseau = []
 secrets = []
 
 [etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = []
 proprete = [["true"]]
 verification = [["true"]]
 "#;
@@ -31,7 +33,11 @@ fn atelier() -> (tempfile::TempDir, Atelier) {
     std::fs::write(d.path().join("brique.toml"), NOYAU).unwrap();
     std::fs::write(d.path().join("README.md"), "# noyau\n").unwrap();
     let journal = Journal::ouvrir(&d.path().join("journal.sqlite3")).unwrap();
-    let atelier = Atelier::new(d.path().to_path_buf(), journal);
+    let atelier = Atelier::new(
+        d.path().to_path_buf(),
+        journal,
+        al_verifier::Isolation::Aucune,
+    );
     (d, atelier)
 }
 

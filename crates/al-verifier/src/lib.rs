@@ -2,7 +2,8 @@
 //!
 //! 1. **Conformité** : le noyau contrôle la forme de la brique (manifeste,
 //!    arborescence, topics, droits, contrat WIT).
-//! 2. **Propreté** : les commandes `etapes.proprete` de la brique (format, lint).
+//! 2. **Propreté** : les commandes `etapes.preparation` (avec réseau), puis
+//!    `etapes.proprete` de la brique (format, lint).
 //! 3. **Vérification** : les commandes `etapes.verification` (tests).
 //!
 //! Les étapes s'enchaînent dans cet ordre ; la première qui échoue arrête la
@@ -74,16 +75,29 @@ impl Rapport {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     /// Lancer les commandes de propreté et de vérification. Sans cela, seule la
     /// conformité est contrôlée et les autres étapes sont `sautee`.
     pub executer: bool,
+    pub isolation: Isolation,
+}
+
+/// Où tournent les commandes d'une brique.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Isolation {
+    /// Dans un conteneur `etapes.environnement`, lancé par `moteur` (podman) :
+    /// seul le dossier de la brique est monté, pas de réseau hors préparation,
+    /// aucune capacité, mémoire et processus bornés. C'est le mode par défaut.
+    Conteneur { moteur: String },
+    /// Directement sur la machine. Réservé au code de confiance (et à
+    /// l'intérieur d'un conteneur déjà isolé).
+    Aucune,
 }
 
 /// Vérifie la brique du dossier `chemin` et ses sous-briques.
 #[must_use]
-pub fn verifier(chemin: &Path, options: Options) -> Rapport {
+pub fn verifier(chemin: &Path, options: &Options) -> Rapport {
     let (manifeste, conformite) = conformite::controler(chemin);
     let mut etapes = vec![rapport_etape(Etape::Conformite, conformite)];
 
@@ -96,7 +110,23 @@ pub fn verifier(chemin: &Path, options: Options) -> Rapport {
         });
         etapes.push(match commandes {
             Some(commandes) if precedente_ok && options.executer => {
-                rapport_etape(etape, execution::lancer(chemin, commandes))
+                let m = manifeste
+                    .as_ref()
+                    .expect("commandes lues dans le manifeste");
+                let mut problemes = Vec::new();
+                if etape == Etape::Proprete {
+                    problemes = execution::lancer(
+                        chemin,
+                        m,
+                        &m.etapes.preparation,
+                        &options.isolation,
+                        true,
+                    );
+                }
+                if problemes.is_empty() {
+                    problemes = execution::lancer(chemin, m, commandes, &options.isolation, false);
+                }
+                rapport_etape(etape, problemes)
             }
             _ => RapportEtape {
                 etape,

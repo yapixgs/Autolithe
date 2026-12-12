@@ -26,7 +26,8 @@ La règle d'or est dans la [Constitution](CONSTITUTION.md).
 
 ```sh
 cargo build
-./target/debug/al verifier .          # le dépôt se vérifie lui-même
+podman build -t localhost/autolithe-rust:1.100.1 environnements/rust   # l'environnement isolé des briques
+./target/debug/al verifier .          # le dépôt se vérifie lui-même, étapes isolées
 ./target/debug/al nouveau ma-brique   # crée briques/ma-brique, déjà conforme
 ./target/debug/al schema              # schéma JSON de brique.toml
 ./target/debug/al run briques/bonjour saluer '{"qui": {"nom": "Yann", "langue": "fr"}}'

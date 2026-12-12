@@ -15,8 +15,13 @@ reseau = []
 secrets = []
 
 [etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = [
+  ["cargo", "fetch", "--locked"],
+  ["cargo", "fetch", "--locked", "--manifest-path", "briques/bonjour/Cargo.toml"],
+]
 proprete = [
   ["cargo", "fmt", "--all", "--check"],
-  ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+  ["cargo", "clippy", "--offline", "--workspace", "--all-targets", "--", "-D", "warnings"],
 ]
-verification = [["cargo", "test", "--workspace"]]
+verification = [["cargo", "test", "--workspace", "--offline"]]

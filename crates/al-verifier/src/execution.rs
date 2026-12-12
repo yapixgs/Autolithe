@@ -3,24 +3,81 @@
 use std::path::Path;
 use std::process::Command;
 
-use crate::Probleme;
+use al_core::Manifest;
+
+use crate::{Isolation, Probleme};
+
+/// Plafonds d'un conteneur d'étape.
+const MEMOIRE: &str = "2g";
+const PROCESSUS: &str = "1024";
+/// Où la brique est montée dans le conteneur.
+const MONTAGE: &str = "/brique";
+
+/// La commande à lancer pour `argv` : directe, ou enveloppée dans un conteneur.
+fn commande(
+    chemin: &Path,
+    m: &Manifest,
+    argv: &[String],
+    isolation: &Isolation,
+    reseau: bool,
+) -> Command {
+    match isolation {
+        Isolation::Aucune => {
+            let (programme, arguments) = argv
+                .split_first()
+                .expect("commande vide refusée par la conformité");
+            let mut c = Command::new(programme);
+            c.args(arguments).current_dir(chemin);
+            c
+        }
+        Isolation::Conteneur { moteur } => {
+            let brique = chemin
+                .canonicalize()
+                .expect("le dossier de la brique existe");
+            let mut c = Command::new(moteur);
+            c.args(["run", "--rm", "--pull=never", "--userns=keep-id"])
+                .args(["--cap-drop=all", "--security-opt=no-new-privileges"])
+                .args([
+                    format!("--memory={MEMOIRE}"),
+                    format!("--pids-limit={PROCESSUS}"),
+                ])
+                .args(if reseau {
+                    ["--network=slirp4netns", "--env=CARGO_NET_OFFLINE=false"]
+                } else {
+                    ["--network=none", "--env=CARGO_NET_OFFLINE=true"]
+                })
+                .arg(format!("--volume={}:{MONTAGE}:Z", brique.display()))
+                // Un cache de dépendances par brique : une brique ne peut pas
+                // empoisonner celui d'une autre.
+                .arg(format!("--volume=al-cache-{}:/cache:Z", m.brique.nom))
+                .args([
+                    "--env=CARGO_HOME=/cache/cargo",
+                    "--env=HOME=/tmp",
+                    "--env=CARGO_BUILD_JOBS=2",
+                ])
+                .arg(format!("--workdir={MONTAGE}"))
+                .arg(&m.etapes.environnement)
+                .args(argv);
+            c
+        }
+    }
+}
 
 /// Nombre de lignes de sortie gardées dans le rapport quand une commande échoue.
 const LIGNES_GARDEES: usize = 30;
 
 /// Lance les commandes dans l'ordre, depuis le dossier de la brique. S'arrête à
 /// la première qui échoue.
-pub(crate) fn lancer(chemin: &Path, commandes: &[Vec<String>]) -> Vec<Probleme> {
+pub(crate) fn lancer(
+    chemin: &Path,
+    m: &Manifest,
+    commandes: &[Vec<String>],
+    isolation: &Isolation,
+    reseau: bool,
+) -> Vec<Probleme> {
     for argv in commandes {
         let affichee = argv.join(" ");
-        let (programme, args) = argv
-            .split_first()
-            .expect("commande vide refusée par la conformité");
-        let sortie = match Command::new(programme)
-            .args(args)
-            .current_dir(chemin)
-            .output()
-        {
+        let sortie = match commande(chemin, m, argv, isolation, reseau).output() {
             Ok(sortie) => sortie,
             Err(e) => {
                 return vec![Probleme {

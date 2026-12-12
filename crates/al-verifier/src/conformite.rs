@@ -107,10 +107,14 @@ pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
             "etapes.proprete et etapes.verification doivent chacune lister au moins une commande",
         ));
     }
+    if manifeste.etapes.environnement.trim().is_empty() {
+        problemes.push(probleme("C011", "etapes.environnement : image OCI vide"));
+    }
     if manifeste
         .etapes
-        .proprete
+        .preparation
         .iter()
+        .chain(&manifeste.etapes.proprete)
         .chain(&manifeste.etapes.verification)
         .any(Vec::is_empty)
     {

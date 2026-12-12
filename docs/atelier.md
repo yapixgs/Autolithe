@@ -35,9 +35,9 @@ un outil qu'elle peut appeler.
 - Chaque action publie un événement : `brique.creee`, `brique.modifiee`, `brique.verifiee` /
   `brique.refusee`, `brique.executee` / `brique.echouee`, `besoin.capacite`.
 
-## ⚠️ Limite connue
+## Isolation
 
-`brique_verifier` lance les commandes `etapes` de la brique **sur l'hôte** (par exemple
-`cargo build`, qui peut exécuter du code de construction). Le code produit par une IA ne doit
-donc être vérifié que dans la VM d'amorce, jamais sur un poste personnel. Prochaine étape :
-lancer les étapes dans un conteneur isolé.
+`brique_verifier` lance les commandes `etapes` de la brique **dans un conteneur** (voir la
+[spécification](spec/brique.md#isolation)) : le code écrit par une IA, y compris ses scripts de
+construction, ne voit que le dossier de sa brique et n'a pas de réseau hors préparation.
+`al mcp --sans-isolation` retire cette protection : à ne jamais utiliser avec du code d'IA.

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use al_verifier::{Etape, Options, Statut, verifier};
+use al_verifier::{Etape, Isolation, Options, Statut, verifier};
 
 const WIT: &str = "package test:bonjour@0.1.0;\n\nworld bonjour {\n  export executer: func(entree: string) -> string;\n}\n";
 
@@ -24,6 +24,8 @@ reseau = []
 secrets = ["BONJOUR_KEY"]
 
 [etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = []
 proprete = [{proprete}]
 verification = [{verification}]
 "#
@@ -48,7 +50,10 @@ fn statuts(rapport: &al_verifier::Rapport) -> Vec<Statut> {
     rapport.etapes.iter().map(|e| e.statut).collect()
 }
 
-const EXEC: Options = Options { executer: true };
+const EXEC: Options = Options {
+    executer: true,
+    isolation: Isolation::Aucune,
+};
 
 #[test]
 fn brique_conforme_propre_et_verifiee() {
@@ -57,7 +62,7 @@ fn brique_conforme_propre_et_verifiee() {
         d.path(),
         &manifeste(CONTRAT, r#""bonjour.dit""#, r#"["true"]"#, r#"["true"]"#),
     );
-    let r = verifier(d.path(), EXEC);
+    let r = verifier(d.path(), &EXEC);
     assert_eq!(statuts(&r), [Statut::Reussie; 3], "{r:#?}");
     assert_eq!(r.nom.as_deref(), Some("bonjour"));
     assert!(r.reussi());
@@ -66,7 +71,7 @@ fn brique_conforme_propre_et_verifiee() {
 #[test]
 fn manifeste_absent() {
     let d = tempfile::tempdir().unwrap();
-    let r = verifier(d.path(), EXEC);
+    let r = verifier(d.path(), &EXEC);
     assert_eq!(codes(&r, Etape::Conformite), ["C001"]);
     assert_eq!(
         statuts(&r),
@@ -82,7 +87,7 @@ fn la_conformite_bloque_les_etapes_suivantes() {
         d.path(),
         &manifeste(CONTRAT, r#""Mauvais""#, r#"["false"]"#, r#"["true"]"#),
     );
-    let r = verifier(d.path(), EXEC);
+    let r = verifier(d.path(), &EXEC);
     assert_eq!(codes(&r, Etape::Conformite), ["C005"]);
     assert_eq!(
         statuts(&r),
@@ -97,7 +102,7 @@ fn la_proprete_bloque_la_verification() {
         d.path(),
         &manifeste(CONTRAT, "", r#"["false"]"#, r#"["true"]"#),
     );
-    let r = verifier(d.path(), EXEC);
+    let r = verifier(d.path(), &EXEC);
     assert_eq!(codes(&r, Etape::Proprete), ["E002"]);
     assert_eq!(
         statuts(&r),
@@ -117,7 +122,7 @@ fn verification_echouee_garde_la_sortie() {
             r#"["sh", "-c", "echo test casse >&2; exit 3"]"#,
         ),
     );
-    let r = verifier(d.path(), EXEC);
+    let r = verifier(d.path(), &EXEC);
     assert_eq!(
         statuts(&r),
         [Statut::Reussie, Statut::Reussie, Statut::Echouee]
@@ -138,7 +143,7 @@ fn commande_introuvable() {
             r#"["true"]"#,
         ),
     );
-    assert_eq!(codes(&verifier(d.path(), EXEC), Etape::Proprete), ["E001"]);
+    assert_eq!(codes(&verifier(d.path(), &EXEC), Etape::Proprete), ["E001"]);
 }
 
 #[test]
@@ -148,7 +153,13 @@ fn sans_execution_les_commandes_sont_sautees() {
         d.path(),
         &manifeste(CONTRAT, "", r#"["false"]"#, r#"["false"]"#),
     );
-    let r = verifier(d.path(), Options { executer: false });
+    let r = verifier(
+        d.path(),
+        &Options {
+            executer: false,
+            isolation: Isolation::Aucune,
+        },
+    );
     assert_eq!(
         statuts(&r),
         [Statut::Reussie, Statut::Sautee, Statut::Sautee]
@@ -164,7 +175,7 @@ fn contrat_obligatoire_pour_un_outil() {
     let d = tempfile::tempdir().unwrap();
     brique(d.path(), &manifeste("", "", r#"["true"]"#, r#"["true"]"#));
     assert_eq!(
-        codes(&verifier(d.path(), EXEC), Etape::Conformite),
+        codes(&verifier(d.path(), &EXEC), Etape::Conformite),
         ["C007"]
     );
 }
@@ -178,7 +189,7 @@ fn contrat_wit_controle() {
         &manifeste(&mauvais_monde, "", r#"["true"]"#, r#"["true"]"#),
     );
     assert_eq!(
-        codes(&verifier(d.path(), EXEC), Etape::Conformite),
+        codes(&verifier(d.path(), &EXEC), Etape::Conformite),
         ["C008"]
     );
 
@@ -188,7 +199,7 @@ fn contrat_wit_controle() {
         &manifeste(&hors, "", r#"["true"]"#, r#"["true"]"#),
     );
     assert_eq!(
-        codes(&verifier(d.path(), EXEC), Etape::Conformite),
+        codes(&verifier(d.path(), &EXEC), Etape::Conformite),
         ["C008"]
     );
 
@@ -198,7 +209,7 @@ fn contrat_wit_controle() {
     );
     std::fs::write(d.path().join("wit/monde.wit"), "ceci n'est pas du wit").unwrap();
     assert_eq!(
-        codes(&verifier(d.path(), EXEC), Etape::Conformite),
+        codes(&verifier(d.path(), &EXEC), Etape::Conformite),
         ["C008"]
     );
 }
@@ -213,7 +224,7 @@ fn regles_de_forme() {
     brique(d.path(), &texte);
     std::fs::remove_file(d.path().join("README.md")).unwrap();
     assert_eq!(
-        codes(&verifier(d.path(), EXEC), Etape::Conformite),
+        codes(&verifier(d.path(), &EXEC), Etape::Conformite),
         ["C002", "C003", "C004", "C006", "C009"]
     );
 }
@@ -236,7 +247,7 @@ fn les_sous_briques_sont_verifiees() {
     // Un dossier sans manifeste n'est pas une brique : il est ignoré.
     std::fs::create_dir_all(d.path().join("briques/notes")).unwrap();
 
-    let r = verifier(d.path(), EXEC);
+    let r = verifier(d.path(), &EXEC);
     assert_eq!(r.sous_briques.len(), 2);
     assert!(r.sous_briques[0].reussi());
     assert!(!r.sous_briques[1].reussi());
@@ -257,7 +268,7 @@ fn composant_hors_de_la_brique() {
         &manifeste(&execution, "", r#"["true"]"#, r#"["true"]"#),
     );
     assert_eq!(
-        codes(&verifier(d.path(), EXEC), Etape::Conformite),
+        codes(&verifier(d.path(), &EXEC), Etape::Conformite),
         ["C010"]
     );
 }
