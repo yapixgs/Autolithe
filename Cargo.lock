@@ -21,18 +21,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "al-cli"
+name = "al-atelier"
 version = "0.1.0"
 dependencies = [
  "al-core",
  "al-runtime",
  "al-store",
  "al-verifier",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "al-cli"
+version = "0.1.0"
+dependencies = [
+ "al-atelier",
+ "al-core",
+ "al-store",
+ "al-verifier",
  "anyhow",
  "clap",
  "schemars",
  "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -52,6 +63,7 @@ name = "al-runtime"
 version = "0.1.0"
 dependencies = [
  "al-core",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

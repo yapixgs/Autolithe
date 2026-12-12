@@ -11,6 +11,7 @@ repository = "https://github.com/yapixgs/Autolithe"
 rust-version = "1.90"
 
 [workspace.dependencies]
+al-atelier = { path = "crates/al-atelier" }
 al-core = { path = "crates/al-core" }
 al-verifier = { path = "crates/al-verifier" }
 al-runtime = { path = "crates/al-runtime" }
@@ -37,3 +38,4 @@ unsafe_code = "forbid"
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
+missing_panics_doc = "allow"

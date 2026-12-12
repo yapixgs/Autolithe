@@ -161,3 +161,29 @@ fn un_droit_hors_de_la_brique_est_refuse() {
         Err(ExecutionError::Droit(_))
     ));
 }
+
+#[test]
+fn signatures_des_tuyaux() {
+    let (dossier, manifeste) = &*BRIQUE;
+    let signatures = al_runtime::signatures(dossier, manifeste).unwrap();
+    let noms: Vec<_> = signatures.iter().map(|s| s.fonction.as_str()).collect();
+    assert_eq!(noms, ["saluer", "tourner", "dormir"]);
+    assert_eq!(
+        signatures[0].entree,
+        json!({
+            "type": "object",
+            "properties": {"qui": {
+                "type": "object",
+                "properties": {
+                    "nom": {"type": "string"},
+                    "langue": {"type": "string", "enum": ["fr", "en"]},
+                },
+                "required": ["nom", "langue"],
+                "additionalProperties": false,
+            }},
+            "required": ["qui"],
+            "additionalProperties": false,
+        })
+    );
+    assert_eq!(signatures[1].sortie, serde_json::Value::Null);
+}

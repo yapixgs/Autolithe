@@ -1,17 +1,14 @@
 //! `al` : la ligne de commande d'Autolithe.
 
 mod journal;
-mod nouveau;
 mod sortie;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Instant;
 
 use al_core::Topic;
-use anyhow::Context;
+use anyhow::{Context, anyhow};
 use clap::{Parser, Subcommand};
-use serde_json::json;
 
 #[derive(Parser)]
 #[command(
@@ -61,6 +58,12 @@ enum Commande {
     },
     /// Affiche le schéma JSON de `brique.toml`.
     Schema,
+    /// Sert l'atelier en MCP sur stdio : l'IA utilise les briques comme outils.
+    Mcp {
+        /// Brique racine (le noyau et ses sous-briques).
+        #[arg(default_value = ".")]
+        racine: PathBuf,
+    },
     /// Crée une nouvelle brique conforme dans `briques/<nom>`.
     Nouveau {
         /// Nom de la brique, en kebab-case.
@@ -114,27 +117,14 @@ fn main() -> anyhow::Result<ExitCode> {
             let entree: serde_json::Value =
                 serde_json::from_str(&entree).context("l'entrée n'est pas du JSON")?;
             let manifeste = al_core::Manifest::charger(&brique)?;
-            let debut = Instant::now();
-            let resultat = al_runtime::executer(&brique, &manifeste, &fonction, &entree);
-            let duree_ms = debut.elapsed().as_millis();
             let journal = journal::ouvrir(&cli.journal)?;
-            let nom = &manifeste.brique.nom;
-            match resultat {
+            match al_atelier::executer_et_publier(&journal, &brique, &manifeste, &fonction, &entree)
+            {
                 Ok(sortie) => {
-                    journal.publier(
-                        &Topic::publie("brique.executee")?,
-                        nom,
-                        &json!({"fonction": fonction, "entree": entree, "sortie": sortie, "duree_ms": duree_ms}),
-                    )?;
                     println!("{}", serde_json::to_string_pretty(&sortie)?);
                     Ok(ExitCode::SUCCESS)
                 }
                 Err(e) => {
-                    journal.publier(
-                        &Topic::publie("brique.echouee")?,
-                        nom,
-                        &json!({"fonction": fonction, "entree": entree, "erreur": e.to_string(), "duree_ms": duree_ms}),
-                    )?;
                     eprintln!("❌ {e}");
                     Ok(ExitCode::FAILURE)
                 }
@@ -150,13 +140,18 @@ fn main() -> anyhow::Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Commande::Mcp { racine } => {
+            let atelier = al_atelier::Atelier::new(racine, journal::ouvrir(&cli.journal)?);
+            al_atelier::mcp::servir(&atelier, std::io::stdin().lock(), std::io::stdout().lock())?;
+            Ok(ExitCode::SUCCESS)
+        }
         Commande::Schema => {
             let schema = schemars::schema_for!(al_core::Manifest);
             println!("{}", serde_json::to_string_pretty(&schema)?);
             Ok(ExitCode::SUCCESS)
         }
         Commande::Nouveau { nom, dans } => {
-            let chemin = nouveau::creer(&dans, &nom)?;
+            let chemin = al_atelier::nouveau::creer(&dans, &nom).map_err(|e| anyhow!(e))?;
             println!("brique créée : {}", chemin.display());
             Ok(ExitCode::SUCCESS)
         }

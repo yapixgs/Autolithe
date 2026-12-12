@@ -139,6 +139,11 @@ pub enum ManifestError {
 }
 
 impl Manifest {
+    /// Désérialise le texte d'un `brique.toml`.
+    pub fn depuis_texte(texte: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str(texte)
+    }
+
     /// Lit et désérialise `brique.toml` dans le dossier `brique`.
     pub fn charger(brique: &Path) -> Result<Self, ManifestError> {
         let chemin = brique.join(MANIFEST_FILE);

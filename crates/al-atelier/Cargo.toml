@@ -1,0 +1,21 @@
+[package]
+name = "al-atelier"
+description = "L'atelier d'Autolithe : les outils que l'IA utilise pour lire, créer, vérifier et exécuter des briques, servis en MCP."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+al-core.workspace = true
+al-runtime.workspace = true
+al-store.workspace = true
+al-verifier.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

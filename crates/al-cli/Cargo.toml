@@ -12,17 +12,14 @@ name = "al"
 path = "src/main.rs"
 
 [dependencies]
+al-atelier.workspace = true
 al-core.workspace = true
 al-verifier.workspace = true
-al-runtime.workspace = true
 al-store.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 schemars.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [lints]
 workspace = true

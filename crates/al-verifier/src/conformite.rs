@@ -13,6 +13,12 @@ static NOM: LazyLock<Regex> =
 static SECRET: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$").unwrap());
 
+/// Un nom de brique valide : kebab-case.
+#[must_use]
+pub fn nom_valide(nom: &str) -> bool {
+    NOM.is_match(nom)
+}
+
 /// Fichiers obligatoires dans toute brique, en plus de `brique.toml`.
 const FICHIERS_OBLIGATOIRES: &[&str] = &["README.md"];
 
@@ -33,7 +39,7 @@ pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
     let mut problemes = Vec::new();
 
     let identite = &manifeste.brique;
-    if !NOM.is_match(&identite.nom) {
+    if !nom_valide(&identite.nom) {
         problemes.push(probleme(
             "C002",
             format!(

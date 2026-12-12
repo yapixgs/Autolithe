@@ -13,6 +13,8 @@
 mod conformite;
 mod execution;
 
+pub use conformite::nom_valide;
+
 use std::path::{Path, PathBuf};
 
 use al_core::MANIFEST_FILE;

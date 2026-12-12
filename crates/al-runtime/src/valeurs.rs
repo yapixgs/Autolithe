@@ -274,3 +274,61 @@ pub(crate) fn vers_json(v: &Val) -> Result<Value, String> {
         autre => return Err(format!("valeur {autre:?} non prise en charge")),
     })
 }
+
+/// Le schéma JSON (draft 2020-12) d'un type WIT, dans la forme des tuyaux.
+/// À n'appeler que sur un type accepté par [`pris_en_charge`].
+pub(crate) fn schema(ty: &Type) -> Value {
+    let entier = |min: i128, max: i128| json!({"type": "integer", "minimum": min, "maximum": max});
+    let charge = |t: Option<Type>| t.as_ref().map_or(json!({"type": "null"}), schema);
+    match ty {
+        Type::Bool => json!({"type": "boolean"}),
+        Type::S8 => entier(i8::MIN.into(), i8::MAX.into()),
+        Type::U8 => entier(0, u8::MAX.into()),
+        Type::S16 => entier(i16::MIN.into(), i16::MAX.into()),
+        Type::U16 => entier(0, u16::MAX.into()),
+        Type::S32 => entier(i32::MIN.into(), i32::MAX.into()),
+        Type::U32 => entier(0, u32::MAX.into()),
+        Type::S64 => entier(i64::MIN.into(), i64::MAX.into()),
+        Type::U64 => entier(0, u64::MAX.into()),
+        Type::Float32 | Type::Float64 => json!({"type": "number"}),
+        Type::Char => json!({"type": "string", "minLength": 1, "maxLength": 1}),
+        Type::String => json!({"type": "string"}),
+        Type::List(l) => json!({"type": "array", "items": schema(&l.ty())}),
+        Type::Record(r) => {
+            let champs: Vec<_> = r.fields().collect();
+            json!({
+                "type": "object",
+                "properties": champs.iter().map(|c| (c.name.to_owned(), schema(&c.ty))).collect::<Map<_, _>>(),
+                "required": champs.iter().map(|c| c.name).collect::<Vec<_>>(),
+                "additionalProperties": false,
+            })
+        }
+        Type::Tuple(t) => {
+            let types: Vec<_> = t.types().map(|t| schema(&t)).collect();
+            json!({"type": "array", "prefixItems": types, "minItems": types.len(), "maxItems": types.len()})
+        }
+        Type::Enum(e) => json!({"type": "string", "enum": e.names().collect::<Vec<_>>()}),
+        Type::Flags(f) => json!({
+            "type": "array",
+            "items": {"type": "string", "enum": f.names().collect::<Vec<_>>()},
+            "uniqueItems": true,
+        }),
+        Type::Option(o) => json!({"anyOf": [{"type": "null"}, schema(&o.ty())]}),
+        Type::Variant(v) => {
+            json!({"oneOf": v.cases().map(|c| cas(c.name, &charge(c.ty))).collect::<Vec<_>>()})
+        }
+        Type::Result(r) => {
+            json!({"oneOf": [cas("ok", &charge(r.ok())), cas("err", &charge(r.err()))]})
+        }
+        autre => unreachable!("type {autre:?} refusé par pris_en_charge"),
+    }
+}
+
+fn cas(nom: &str, charge: &Value) -> Value {
+    json!({
+        "type": "object",
+        "properties": { nom: charge },
+        "required": [nom],
+        "additionalProperties": false,
+    })
+}

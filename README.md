@@ -31,6 +31,7 @@ cargo build
 ./target/debug/al schema              # schéma JSON de brique.toml
 ./target/debug/al run briques/bonjour saluer '{"qui": {"nom": "Yann", "langue": "fr"}}'
 ./target/debug/al journal             # les derniers événements
+./target/debug/al mcp .               # l'atelier en MCP, pour une IA
 ```
 
 ## Feuille de route
@@ -38,7 +39,9 @@ cargo build
 - [x] **Étape 0** — spécification `brique.toml`, `al verifier`, `al nouveau`, CI auto-vérifiée.
 - [x] **Étape 1** — `al run` : exécuter une brique WebAssembly (wasmtime) avec entrée/sortie
       typées et capacités accordées ; journal d'événements.
-- [ ] **Étape 2** — serveur MCP + boucle du forgeur : l'IA fabrique une brique dont elle a besoin.
+- [x] **Étape 2a** — l'atelier en MCP : l'IA lit, crée, écrit, vérifie et exécute des briques ;
+      chaque brique construite devient un outil. Voir [docs/atelier.md](docs/atelier.md).
+- [ ] **Étape 2b** — la boucle du forgeur intégrée : `al forger "<besoin>"` avec un modèle au choix.
 - [ ] **Étape 3** — secrets par référence, capacité réseau.
 - [ ] **Étape 4** — briques externes (stockage, forge) : Autolithe s'héberge lui-même,
       GitHub devient un miroir.

@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use al_core::Manifest;
 use serde_json::Value;
+use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component as Composant, Linker, ResourceTable, Val};
 use wasmtime::{Config, Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
@@ -107,6 +108,70 @@ pub fn executer(
         Err(mpsc::RecvTimeoutError::Timeout) => Err(ExecutionError::Delai(execution.duree_max_s)),
         Err(mpsc::RecvTimeoutError::Disconnected) => panic!("le fil d'exécution a paniqué"),
     }
+}
+
+/// Une fonction exportée par une brique, avec les schémas JSON de ses tuyaux.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Signature {
+    pub fonction: String,
+    /// Schéma de l'entrée : un objet {"paramètre": valeur}.
+    pub entree: Value,
+    /// Schéma de la sortie, `null` si la fonction ne rend rien.
+    pub sortie: Value,
+}
+
+/// Les fonctions exportées par la brique, lues dans son composant sans l'exécuter.
+/// Les fonctions dont un type ne passe pas dans un tuyau sont ignorées.
+///
+/// # Panics
+///
+/// Si wasmtime refuse sa configuration par défaut.
+pub fn signatures(dossier: &Path, manifeste: &Manifest) -> Result<Vec<Signature>, ExecutionError> {
+    let execution = manifeste
+        .execution
+        .as_ref()
+        .ok_or_else(|| ExecutionError::PasExecutable(manifeste.brique.nom.clone()))?;
+    let racine = dossier
+        .canonicalize()
+        .map_err(|e| ExecutionError::Droit(format!("{} : {e}", dossier.display())))?;
+    let chemin = confiner(&racine, &execution.composant)?;
+    let moteur = Engine::default();
+    let composant = Composant::from_file(&moteur, chemin).map_err(ExecutionError::Chargement)?;
+    let mut signatures = Vec::new();
+    for (nom, export) in composant.component_type().exports(&moteur) {
+        let ComponentItem::ComponentFunc(ty) = export.ty else {
+            continue;
+        };
+        let parametres: Vec<_> = ty.params().collect();
+        let resultats: Vec<_> = ty.results().collect();
+        if parametres
+            .iter()
+            .map(|(_, t)| t)
+            .chain(&resultats)
+            .any(|t| valeurs::pris_en_charge(t).is_err())
+        {
+            continue;
+        }
+        let entree = serde_json::json!({
+            "type": "object",
+            "properties": parametres.iter().map(|(n, t)| ((*n).to_owned(), valeurs::schema(t))).collect::<serde_json::Map<_, _>>(),
+            "required": parametres.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+            "additionalProperties": false,
+        });
+        let sortie = match resultats.as_slice() {
+            [] => Value::Null,
+            [seul] => valeurs::schema(seul),
+            plusieurs => {
+                serde_json::json!({"type": "array", "prefixItems": plusieurs.iter().map(valeurs::schema).collect::<Vec<_>>()})
+            }
+        };
+        signatures.push(Signature {
+            fonction: nom.to_owned(),
+            entree,
+            sortie,
+        });
+    }
+    Ok(signatures)
 }
 
 #[derive(Clone, Copy)]
