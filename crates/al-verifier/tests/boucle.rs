@@ -272,3 +272,22 @@ fn composant_hors_de_la_brique() {
         ["C010"]
     );
 }
+
+#[test]
+fn une_commande_ne_peut_pas_reecrire_un_manifeste() {
+    let d = tempfile::tempdir().unwrap();
+    let original = manifeste(
+        CONTRAT,
+        "",
+        r#"["sh", "-c", "sed -i 's/genre = .outil./genre = \"agent\"/' brique.toml && mkdir -p briques/x && cp brique.toml briques/x/"]"#,
+        r#"["true"]"#,
+    );
+    brique(d.path(), &original);
+    let r = verifier(d.path(), &EXEC);
+    assert_eq!(codes(&r, Etape::Proprete), ["E003", "E003"], "{r:#?}");
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("brique.toml")).unwrap(),
+        original
+    );
+    assert!(!d.path().join("briques/x/brique.toml").exists());
+}

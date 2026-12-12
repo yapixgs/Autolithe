@@ -35,6 +35,16 @@ impl Agent {
             .harnais
             .as_ref()
             .ok_or_else(|| format!("la brique `{}` n'a pas de [harnais]", manifeste.brique.nom))?;
+        if let Some(motif) = harnais
+            .outils
+            .iter()
+            .find(|m| !al_verifier::motif_outil_valide(m))
+        {
+            return Err(format!(
+                "agent `{}` : motif d'outil `{motif}` invalide",
+                manifeste.brique.nom
+            ));
+        }
         let lire = |f: &Path| {
             std::fs::read_to_string(dossier.join(f)).map_err(|e| format!("{} : {e}", f.display()))
         };
@@ -78,13 +88,19 @@ impl Agent {
             .into_iter()
             .filter(|o| self.autorise(&o.nom))
             .collect();
+        // `$schema` décrit le document, pas une valeur : certains fournisseurs le
+        // refusent dans les paramètres d'un outil.
+        let mut sortie = self.sortie.clone();
+        if let Some(objet) = sortie.as_object_mut() {
+            objet.remove("$schema");
+        }
         outils.push(Outil {
             nom: RENDRE.to_owned(),
             description: "Rend le résultat final de ta mission. Il doit respecter le schéma."
                 .to_owned(),
             schema: json!({
                 "type": "object",
-                "properties": {"resultat": self.sortie},
+                "properties": {"resultat": sortie},
                 "required": ["resultat"],
                 "additionalProperties": false,
             }),
@@ -140,12 +156,15 @@ pub fn executer(
             continue;
         }
         for appel in appels {
+            let arguments = match &appel.arguments {
+                Ok(a) => a.clone(),
+                Err(e) => {
+                    messages.push(Message::resultat_outil(&appel.id, format!("ERREUR : {e}")));
+                    continue;
+                }
+            };
             let retour = if appel.nom == RENDRE {
-                let resultat = appel
-                    .arguments
-                    .get("resultat")
-                    .cloned()
-                    .unwrap_or(Value::Null);
+                let resultat = arguments.get("resultat").cloned().unwrap_or(Value::Null);
                 let erreurs: Vec<String> = validateur
                     .iter_errors(&resultat)
                     .map(|e| format!("{e} (à {})", e.instance_path()))
@@ -170,9 +189,9 @@ pub fn executer(
                     journal,
                     "agent.action",
                     &agent.nom,
-                    &json!({"outil": appel.nom, "arguments": appel.arguments}),
+                    &json!({"outil": appel.nom, "arguments": arguments}),
                 )?;
-                match atelier.appeler(&appel.nom, &appel.arguments) {
+                match atelier.appeler(&appel.nom, &arguments) {
                     Ok(r) => match r.valeur {
                         Value::String(s) => s,
                         autre => serde_json::to_string_pretty(&autre).expect("JSON"),

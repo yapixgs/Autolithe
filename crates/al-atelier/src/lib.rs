@@ -161,16 +161,28 @@ impl Atelier {
             .collect()
     }
 
-    fn brique(&self, nom: &str) -> Result<(PathBuf, Manifest), String> {
-        self.briques()
+    /// La brique `nom`. Deux briques du même nom sont une erreur : on ne sait
+    /// pas laquelle est la vraie.
+    pub fn brique(&self, nom: &str) -> Result<(PathBuf, Manifest), String> {
+        let mut trouvees: Vec<_> = self
+            .briques()
             .into_iter()
-            .find(|(n, _, _)| n == nom)
-            .map(|(_, d, m)| (d, m))
-            .ok_or_else(|| format!("brique `{nom}` introuvable"))
+            .filter(|(n, _, _)| n == nom)
+            .collect();
+        match trouvees.len() {
+            0 => Err(format!("brique `{nom}` introuvable")),
+            1 => {
+                let (_, d, m) = trouvees.remove(0);
+                Ok((d, m))
+            }
+            _ => Err(format!(
+                "plusieurs briques s'appellent `{nom}` : corrigez les manifestes"
+            )),
+        }
     }
 
-    /// Une brique que les outils ont le droit de modifier : pas le noyau.
-    fn brique_modifiable(&self, nom: &str) -> Result<(PathBuf, Manifest), String> {
+    /// Une brique que les outils ont le droit de modifier : ni le noyau, ni un agent.
+    pub fn brique_modifiable(&self, nom: &str) -> Result<(PathBuf, Manifest), String> {
         let (dossier, manifeste) = self.brique(nom)?;
         match manifeste.brique.genre {
             al_core::Genre::Noyau => {
@@ -356,9 +368,25 @@ impl Atelier {
     fn ecrire_fichier(&self, brique: &str, chemin: &str, contenu: &str) -> Result<Value, String> {
         let (dossier, manifeste) = self.brique_modifiable(brique)?;
         let cible = confiner(&dossier, chemin)?;
+        if Path::new(chemin)
+            .file_name()
+            .is_some_and(|f| f == MANIFEST_FILE)
+            && Path::new(chemin) != Path::new(MANIFEST_FILE)
+        {
+            return Err("une brique ne crée pas de sous-brique : c'est à l'architecte de prévoir une brique à part".into());
+        }
         if Path::new(chemin) == Path::new(MANIFEST_FILE) {
             let nouveau: Manifest = Manifest::depuis_texte(contenu)
                 .map_err(|e| format!("brique.toml invalide : {e}"))?;
+            if nouveau.brique.nom != manifeste.brique.nom {
+                return Err(format!(
+                    "une brique ne change pas de nom (`{}`)",
+                    manifeste.brique.nom
+                ));
+            }
+            if nouveau.harnais.is_some() {
+                return Err("une brique ne se donne pas de harnais".into());
+            }
             if nouveau.droits != manifeste.droits {
                 return Err("une brique ne peut pas modifier ses propres droits ; un humain les accorde (Constitution, règle 4)".into());
             }

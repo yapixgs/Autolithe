@@ -1,5 +1,8 @@
 # Les modèles des agents (API compatible OpenAI). Lu par le noyau seul.
 # `cle` est le NOM d'une variable d'environnement, jamais la clé elle-même.
+# Les agents que le noyau accepte de réveiller (une PR humaine pour en ajouter).
+agents = ["architecte", "developpeur"]
+
 [profils.defaut]
 url = "https://openrouter.ai/api/v1"
 modele = "qwen/qwen3-coder"

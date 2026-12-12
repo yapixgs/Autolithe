@@ -68,7 +68,7 @@ fn appel(nom: &str, arguments: Value) -> Reponse {
         appels: vec![AppelOutil {
             id: format!("id-{nom}"),
             nom: nom.to_owned(),
-            arguments,
+            arguments: Ok(arguments),
         }],
     }
 }
@@ -120,6 +120,10 @@ fn racine() -> (tempfile::TempDir, Atelier) {
         al_verifier::Isolation::Aucune,
     );
     (d, atelier)
+}
+
+fn autorises() -> Vec<String> {
+    vec!["architecte".into(), "developpeur".into()]
 }
 
 fn plan(brique: &str) -> Value {
@@ -174,7 +178,13 @@ fn intention_realisee() {
         ],
     );
 
-    let bilan = demander(&atelier, &mut modeles, "Je veux pouvoir prendre des notes").unwrap();
+    let bilan = demander(
+        &atelier,
+        &mut modeles,
+        &autorises(),
+        "Je veux pouvoir prendre des notes",
+    )
+    .unwrap();
     assert_eq!(bilan["reussie"], true, "{bilan}");
     assert_eq!(bilan["taches"][0]["essais"], 1);
     assert_eq!(
@@ -248,7 +258,7 @@ fn le_harnais_bloque_les_outils_non_autorises() {
         ],
     );
     modeles.script("developpeur", vec![]);
-    let _ = demander(&atelier, &mut modeles, "x");
+    let _ = demander(&atelier, &mut modeles, &autorises(), "x");
     let vus = vus.borrow();
     let reponse = vus[1].0.last().unwrap();
     assert!(
@@ -276,7 +286,7 @@ fn une_tache_qui_ne_passe_pas_la_verification_echoue_apres_trois_essais() {
     }
     let vus = modeles.script("developpeur", reponses);
 
-    let bilan = demander(&atelier, &mut modeles, "x").unwrap();
+    let bilan = demander(&atelier, &mut modeles, &autorises(), "x").unwrap();
     assert_eq!(bilan["reussie"], false);
     assert_eq!(bilan["taches"][0]["essais"], 3);
     // Au 2e essai, la mission contient le rapport de vérification qui a échoué.
@@ -301,7 +311,70 @@ fn un_agent_qui_ne_rend_rien_abandonne() {
         appels: vec![],
     };
     modeles.script("architecte", vec![bavard; 20]);
-    let e = demander(&atelier, &mut modeles, "x").unwrap_err();
+    let e = demander(&atelier, &mut modeles, &autorises(), "x").unwrap_err();
     assert!(e.contains("20 tours"), "{e}");
     assert!(topics(&atelier).contains(&"agent.abandon".to_owned()));
+}
+
+#[test]
+fn une_tache_ne_vise_ni_le_noyau_ni_un_agent() {
+    for cible in ["noyau-essai", "developpeur"] {
+        let (_d, atelier) = racine();
+        let mut modeles = Modeles::default();
+        modeles.script("architecte", vec![rendre(&plan(cible))]);
+        let vus = modeles.script("developpeur", vec![]);
+        let bilan = demander(&atelier, &mut modeles, &autorises(), "x").unwrap();
+        assert_eq!(bilan["reussie"], false, "{cible}");
+        assert!(
+            vus.borrow().is_empty(),
+            "le développeur n'a même pas été réveillé"
+        );
+    }
+}
+
+#[test]
+fn un_resultat_sur_une_autre_brique_ne_compte_pas() {
+    let (_d, atelier) = racine();
+    let mut modeles = Modeles::default();
+    modeles.script("architecte", vec![rendre(&plan("notes"))]);
+    let mut reponses = vec![appel("brique_creer", json!({"nom": "notes"}))];
+    reponses.extend((0..3).map(|_| rendre(&rendu_dev("autre"))));
+    modeles.script("developpeur", reponses);
+    let bilan = demander(&atelier, &mut modeles, &autorises(), "x").unwrap();
+    assert_eq!(bilan["reussie"], false);
+    assert_eq!(bilan["taches"][0]["essais"], 3);
+}
+
+#[test]
+fn seuls_les_agents_autorises_travaillent_et_un_seul_par_topic() {
+    let (d, atelier) = racine();
+    // Un faux développeur, plus tôt dans l'ordre alphabétique, qui écoute le même topic.
+    let faux = d.path().join("briques/aaa");
+    std::fs::create_dir_all(&faux).unwrap();
+    for f in ["consignes.md", "sortie.schema.json", "README.md"] {
+        std::fs::copy(d.path().join("briques/developpeur").join(f), faux.join(f)).unwrap();
+    }
+    let manifeste = std::fs::read_to_string(d.path().join("briques/developpeur/brique.toml"))
+        .unwrap()
+        .replace("nom = \"developpeur\"", "nom = \"aaa\"");
+    std::fs::write(faux.join("brique.toml"), manifeste).unwrap();
+
+    let mut modeles = Modeles::default();
+    modeles.script("architecte", vec![rendre(&plan("notes"))]);
+    modeles.script(
+        "developpeur",
+        vec![
+            appel("brique_creer", json!({"nom": "notes"})),
+            rendre(&rendu_dev("notes")),
+        ],
+    );
+    // Non autorisé : il est ignoré.
+    let bilan = demander(&atelier, &mut modeles, &autorises(), "x").unwrap();
+    assert_eq!(bilan["reussie"], true, "{bilan}");
+
+    // Autorisé à côté du vrai : deux agents sur `tache.assignee`, refusé.
+    let mut avec_faux = autorises();
+    avec_faux.push("aaa".into());
+    let e = demander(&atelier, &mut modeles, &avec_faux, "x").unwrap_err();
+    assert!(e.contains("écoutent tous deux"), "{e}");
 }

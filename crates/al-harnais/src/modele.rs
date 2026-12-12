@@ -20,7 +20,8 @@ pub enum Role {
 pub struct AppelOutil {
     pub id: String,
     pub nom: String,
-    pub arguments: Value,
+    /// Les arguments, ou l'erreur de lecture à renvoyer au modèle.
+    pub arguments: Result<Value, String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +83,9 @@ pub struct Profil {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profils {
+    /// Les agents que le noyau accepte de réveiller. Une brique de genre agent
+    /// absente de cette liste n'est jamais utilisée.
+    pub agents: Vec<String>,
     pub profils: BTreeMap<String, Profil>,
 }
 
@@ -104,10 +108,17 @@ impl Profils {
                 profil.cle
             )
         })?;
+        let client: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(ureq::Proxy::try_from_env())
+            .timeout_global(Some(DELAI))
+            .http_status_as_error(false)
+            .build()
+            .into();
         Ok(OpenAi {
             url: profil.url.trim_end_matches('/').to_owned(),
             modele: profil.modele.clone(),
             cle,
+            client,
         })
     }
 }
@@ -117,7 +128,11 @@ pub struct OpenAi {
     url: String,
     modele: String,
     cle: String,
+    client: ureq::Agent,
 }
+
+/// Délai maximal d'un appel au modèle.
+const DELAI: std::time::Duration = std::time::Duration::from_secs(300);
 
 impl std::fmt::Debug for OpenAi {
     /// Jamais la clé dans un journal ou un message d'erreur.
@@ -126,7 +141,7 @@ impl std::fmt::Debug for OpenAi {
             .field("url", &self.url)
             .field("modele", &self.modele)
             .field("cle", &"***")
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -142,10 +157,16 @@ fn role_openai(role: Role) -> &'static str {
 fn message_openai(m: &Message) -> Value {
     let mut v = json!({"role": role_openai(m.role), "content": m.contenu});
     if !m.appels.is_empty() {
+        if m.contenu.is_empty() {
+            v["content"] = Value::Null;
+        }
         v["tool_calls"] = m
             .appels
             .iter()
-            .map(|a| json!({"id": a.id, "type": "function", "function": {"name": a.nom, "arguments": a.arguments.to_string()}}))
+            .map(|a| {
+                let arguments = a.arguments.as_ref().map_or_else(|_| "{}".to_owned(), Value::to_string);
+                json!({"id": a.id, "type": "function", "function": {"name": a.nom, "arguments": arguments}})
+            })
             .collect();
     }
     if let Some(id) = &m.id_appel {
@@ -164,18 +185,21 @@ impl Modele for OpenAi {
                 "function": {"name": o.nom, "description": o.description, "parameters": o.schema},
             })).collect::<Vec<_>>(),
         });
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .proxy(ureq::Proxy::try_from_env())
-            .build()
-            .into();
-        let mut reponse = agent
+        let mut reponse = self
+            .client
             .post(format!("{}/chat/completions", self.url))
             .header("Authorization", &format!("Bearer {}", self.cle))
             .send_json(&corps)
             .map_err(|e| format!("appel du modèle : {e}"))?;
-        let v: Value = reponse
+        let statut = reponse.status();
+        let texte = reponse
             .body_mut()
-            .read_json()
+            .read_to_string()
+            .map_err(|e| format!("réponse du modèle illisible : {e}"))?;
+        if !statut.is_success() {
+            return Err(format!("le modèle a répondu {statut} : {texte}"));
+        }
+        let v: Value = serde_json::from_str(&texte)
             .map_err(|e| format!("réponse du modèle illisible : {e}"))?;
         lire_reponse_openai(&v)
     }
@@ -192,26 +216,41 @@ pub fn lire_reponse_openai(v: &Value) -> Result<Reponse, String> {
         .map(|appels| {
             appels
                 .iter()
-                .map(|a| {
-                    let brut = a["function"]["arguments"].as_str().unwrap_or("{}");
-                    Ok(AppelOutil {
-                        id: a["id"].as_str().unwrap_or_default().to_owned(),
-                        nom: a["function"]["name"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                        arguments: serde_json::from_str(brut)
-                            .map_err(|e| format!("arguments d'outil illisibles ({brut}) : {e}"))?,
-                    })
+                .enumerate()
+                .map(|(i, a)| AppelOutil {
+                    // Un identifiant manquant est remplacé : les résultats doivent
+                    // pouvoir être rattachés à leur appel.
+                    id: a["id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                        .map_or_else(|| format!("appel-{i}"), str::to_owned),
+                    nom: a["function"]["name"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    arguments: lire_arguments(&a["function"]["arguments"]),
                 })
-                .collect::<Result<Vec<_>, String>>()
+                .collect()
         })
-        .transpose()?
         .unwrap_or_default();
     Ok(Reponse {
         contenu: message["content"].as_str().unwrap_or_default().to_owned(),
         appels,
     })
+}
+
+/// Les arguments d'un appel : une chaîne JSON (OpenAI), un objet (Ollama), ou
+/// rien. Une chaîne illisible devient une erreur renvoyée au modèle.
+fn lire_arguments(brut: &Value) -> Result<Value, String> {
+    match brut {
+        Value::Null => Ok(json!({})),
+        Value::String(s) if s.trim().is_empty() => Ok(json!({})),
+        Value::String(s) => {
+            serde_json::from_str(s).map_err(|e| format!("arguments illisibles ({s}) : {e}"))
+        }
+        Value::Object(_) => Ok(brut.clone()),
+        autre => Err(format!("arguments inattendus : {autre}")),
+    }
 }
 
 #[cfg(test)]
@@ -231,16 +270,41 @@ mod tests {
             [AppelOutil {
                 id: "c1".into(),
                 nom: "briques_lister".into(),
-                arguments: json!({})
+                arguments: Ok(json!({}))
             }]
         );
         assert_eq!(r.contenu, "");
     }
 
     #[test]
-    fn refuse_des_arguments_illisibles() {
-        let v = json!({"choices": [{"message": {"tool_calls": [{"id": "c1", "function": {"name": "x", "arguments": "{pas du json"}}]}}]});
-        assert!(lire_reponse_openai(&v).is_err());
+    fn arguments_tolerants_et_erreurs_renvoyees() {
+        let v = json!({"choices": [{"message": {"tool_calls": [
+            {"id": "c1", "function": {"name": "x", "arguments": "{pas du json"}},
+            {"function": {"name": "y", "arguments": ""}},
+            {"id": "", "function": {"name": "z", "arguments": {"a": 1}}},
+        ]}}]});
+        let r = lire_reponse_openai(&v).unwrap();
+        assert!(r.appels[0].arguments.is_err());
+        assert_eq!(r.appels[1].arguments, Ok(json!({})));
+        assert_eq!(r.appels[1].id, "appel-1");
+        assert_eq!(r.appels[2].arguments, Ok(json!({"a": 1})));
+        assert_eq!(r.appels[2].id, "appel-2");
+    }
+
+    #[test]
+    fn contenu_nul_avec_des_appels() {
+        let m = message_openai(&Message {
+            role: Role::Assistant,
+            contenu: String::new(),
+            appels: vec![AppelOutil {
+                id: "c1".into(),
+                nom: "x".into(),
+                arguments: Ok(json!({})),
+            }],
+            id_appel: None,
+        });
+        assert_eq!(m["content"], Value::Null);
+        assert_eq!(m["tool_calls"][0]["function"]["arguments"], "{}");
     }
 
     #[test]
@@ -255,7 +319,7 @@ mod tests {
     #[test]
     fn profils() {
         let p: Profils = toml::from_str(
-            "[profils.defaut]\nurl = \"https://x/v1/\"\nmodele = \"m\"\ncle = \"AL_CLE_QUI_N_EXISTE_PAS\"\n",
+            "agents = []\n[profils.defaut]\nurl = \"https://x/v1/\"\nmodele = \"m\"\ncle = \"AL_CLE_QUI_N_EXISTE_PAS\"\n",
         )
         .unwrap();
         assert!(

@@ -175,10 +175,32 @@ fn controler_harnais(chemin: &Path, harnais: &al_core::Harnais) -> Vec<Probleme>
             }
         }
     }
+    for motif in &harnais.outils {
+        if !motif_outil_valide(motif) {
+            problemes.push(probleme(
+                "C013",
+                format!(
+                    "harnais.outils : motif `{motif}` invalide (nom exact, `<brique>__*` ou `*__*`)"
+                ),
+            ));
+        }
+    }
     if harnais.tours_max == 0 {
         problemes.push(probleme("C013", "harnais.tours_max doit être au moins 1"));
     }
     problemes
+}
+
+/// Un motif d'outil : un nom exact (`brique_lire_fichier`, `bonjour__saluer`),
+/// `<brique>__*` ou `*__*`.
+#[must_use]
+pub fn motif_outil_valide(motif: &str) -> bool {
+    static EXACT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9_-]*$").unwrap());
+    match motif.strip_suffix("__*") {
+        Some("*") => true,
+        Some(brique) => nom_valide(brique),
+        None => EXACT.is_match(motif),
+    }
 }
 
 /// Un chemin relatif qui ne remonte pas au-dessus de la brique.

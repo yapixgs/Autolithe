@@ -96,6 +96,7 @@ vérifiées récursivement. `--json` donne un rapport lisible par les agents.
 | C013 | harnais : consignes ou sortie introuvables, schéma de sortie invalide, `tours_max` nul |
 | E001 | une commande d'étape n'a pas pu démarrer |
 | E002 | une commande d'étape a échoué |
+| E003 | une commande d'étape a modifié ou créé un `brique.toml` (remis tel quel) |
 
 ## Exécution : `al run`
 

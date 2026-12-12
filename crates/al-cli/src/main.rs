@@ -71,9 +71,9 @@ enum Commande {
         /// Brique racine (le noyau et ses sous-briques, dont les agents).
         #[arg(long, default_value = ".")]
         racine: PathBuf,
-        /// Profils des modèles.
-        #[arg(long, default_value = "modeles.toml")]
-        modeles: PathBuf,
+        /// Profils des modèles et agents autorisés (par défaut : `<racine>/modeles.toml`).
+        #[arg(long)]
+        modeles: Option<PathBuf>,
     },
     /// Affiche le schéma JSON de `brique.toml`.
     Schema,
@@ -100,7 +100,8 @@ fn demander(cli: &Cli, intention: &str, racine: &Path, modeles: &Path) -> anyhow
         journal::ouvrir(&cli.journal)?,
         isolation(&cli.moteur, cli.sans_isolation),
     );
-    let bilan = al_harnais::demander(&atelier, &mut FabriqueProfils(profils), intention)
+    let agents = profils.agents.clone();
+    let bilan = al_harnais::demander(&atelier, &mut FabriqueProfils(profils), &agents, intention)
         .map_err(|e| anyhow!(e))?;
     println!("{}", serde_json::to_string_pretty(&bilan)?);
     Ok(if bilan["reussie"] == true {
@@ -199,7 +200,14 @@ fn main() -> anyhow::Result<ExitCode> {
             intention,
             racine,
             modeles,
-        } => demander(&cli, intention, racine, modeles),
+        } => demander(
+            &cli,
+            intention,
+            racine,
+            &modeles
+                .clone()
+                .unwrap_or_else(|| racine.join("modeles.toml")),
+        ),
         Commande::Mcp { racine } => {
             let atelier = al_atelier::Atelier::new(
                 racine.clone(),
