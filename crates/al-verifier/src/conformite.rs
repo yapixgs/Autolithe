@@ -83,6 +83,18 @@ pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
         (Some(contrat), _) => problemes.extend(controler_wit(chemin, &contrat.wit, &contrat.monde)),
     }
 
+    if let Some(execution) = &manifeste.execution
+        && !reste_dans_la_brique(&execution.composant)
+    {
+        problemes.push(probleme(
+            "C010",
+            format!(
+                "execution.composant `{}` doit rester dans la brique",
+                execution.composant.display()
+            ),
+        ));
+    }
+
     if manifeste.etapes.proprete.is_empty() || manifeste.etapes.verification.is_empty() {
         problemes.push(probleme(
             "C009",
@@ -100,6 +112,14 @@ pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
     }
 
     (Some(manifeste), problemes)
+}
+
+/// Un chemin relatif qui ne remonte pas au-dessus de la brique.
+fn reste_dans_la_brique(chemin: &Path) -> bool {
+    !chemin.is_absolute()
+        && !chemin
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
 }
 
 /// Le contrat WIT existe, reste dans la brique, se lit et contient le monde.

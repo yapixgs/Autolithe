@@ -1,0 +1,23 @@
+# VM d'amorce d'Autolithe sur l'hôte (Cumulus). SSH : ssh -p 2223 autolithe@127.0.0.1
+[Unit]
+Description=Autolithe — VM d'amorce (NixOS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=yann
+Group=kvm
+ExecStart=/usr/bin/qemu-system-x86_64 \
+  -name amorce -machine q35,accel=kvm -cpu host -smp 2 -m 3072 \
+  -drive file=/var/lib/autolithe/amorce.qcow2,if=virtio,discard=unmap \
+  -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2223-:22 \
+  -device virtio-balloon -device virtio-rng-pci \
+  -display none -serial file:/var/lib/autolithe/console.log \
+  -monitor unix:/var/lib/autolithe/monitor.sock,server,nowait
+# Arrêt propre : ACPI, puis 60 s avant de couper.
+ExecStop=/bin/sh -c 'echo system_powerdown | /usr/bin/socat - UNIX-CONNECT:/var/lib/autolithe/monitor.sock || true'
+TimeoutStopSec=60
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

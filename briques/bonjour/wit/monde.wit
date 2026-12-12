@@ -1,0 +1,16 @@
+package autolithe:bonjour@0.1.0;
+
+world bonjour {
+  enum langue { fr, en }
+
+  record salutation {
+    nom: string,
+    langue: langue,
+  }
+
+  /// Salue `qui`. Refuse un nom vide.
+  export saluer: func(qui: salutation) -> result<string, string>;
+
+  /// Boucle sans fin : sert à tester le quota de carburant.
+  export tourner: func();
+}

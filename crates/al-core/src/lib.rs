@@ -9,6 +9,6 @@ pub mod manifest;
 pub mod topic;
 
 pub use manifest::{
-    Contrat, Droits, Etapes, Genre, Identite, MANIFEST_FILE, Manifest, ManifestError,
+    Contrat, Droits, Etapes, Execution, Genre, Identite, MANIFEST_FILE, Manifest, ManifestError,
 };
 pub use topic::{Topic, TopicError};

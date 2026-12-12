@@ -1,12 +1,17 @@
 //! `al` : la ligne de commande d'Autolithe.
 
+mod journal;
 mod nouveau;
 mod sortie;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Instant;
 
+use al_core::Topic;
+use anyhow::Context;
 use clap::{Parser, Subcommand};
+use serde_json::json;
 
 #[derive(Parser)]
 #[command(
@@ -15,6 +20,9 @@ use clap::{Parser, Subcommand};
     about = "Autolithe : le système qui se construit lui-même"
 )]
 struct Cli {
+    /// Fichier du journal d'événements.
+    #[arg(long, global = true, default_value = ".autolithe/journal.sqlite3")]
+    journal: PathBuf,
     #[command(subcommand)]
     commande: Commande,
 }
@@ -33,6 +41,24 @@ enum Commande {
         #[arg(long)]
         json: bool,
     },
+    /// Exécute une fonction d'une brique dans son bac à sable.
+    Run {
+        /// Dossier de la brique.
+        brique: PathBuf,
+        /// Fonction exportée par le contrat WIT.
+        fonction: String,
+        /// Entrée JSON : {"paramètre": valeur}.
+        #[arg(default_value = "{}")]
+        entree: String,
+    },
+    /// Affiche les derniers événements du journal.
+    Journal {
+        /// Motif de topic (`brique.>`).
+        #[arg(long)]
+        topic: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        limite: usize,
+    },
     /// Affiche le schéma JSON de `brique.toml`.
     Schema,
     /// Crée une nouvelle brique conforme dans `briques/<nom>`.
@@ -46,7 +72,8 @@ enum Commande {
 }
 
 fn main() -> anyhow::Result<ExitCode> {
-    match Cli::parse().commande {
+    let cli = Cli::parse();
+    match cli.commande {
         Commande::Verifier {
             chemin,
             conformite,
@@ -63,11 +90,65 @@ fn main() -> anyhow::Result<ExitCode> {
             } else {
                 sortie::afficher(&rapport, 0);
             }
+            let topic = if rapport.reussi() {
+                "brique.verifiee"
+            } else {
+                "brique.refusee"
+            };
+            journal::ouvrir(&cli.journal)?.publier(
+                &Topic::publie(topic)?,
+                rapport.nom.as_deref().unwrap_or("?"),
+                &serde_json::to_value(&rapport)?,
+            )?;
             Ok(if rapport.reussi() {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::FAILURE
             })
+        }
+        Commande::Run {
+            brique,
+            fonction,
+            entree,
+        } => {
+            let entree: serde_json::Value =
+                serde_json::from_str(&entree).context("l'entrée n'est pas du JSON")?;
+            let manifeste = al_core::Manifest::charger(&brique)?;
+            let debut = Instant::now();
+            let resultat = al_runtime::executer(&brique, &manifeste, &fonction, &entree);
+            let duree_ms = debut.elapsed().as_millis();
+            let journal = journal::ouvrir(&cli.journal)?;
+            let nom = &manifeste.brique.nom;
+            match resultat {
+                Ok(sortie) => {
+                    journal.publier(
+                        &Topic::publie("brique.executee")?,
+                        nom,
+                        &json!({"fonction": fonction, "entree": entree, "sortie": sortie, "duree_ms": duree_ms}),
+                    )?;
+                    println!("{}", serde_json::to_string_pretty(&sortie)?);
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(e) => {
+                    journal.publier(
+                        &Topic::publie("brique.echouee")?,
+                        nom,
+                        &json!({"fonction": fonction, "entree": entree, "erreur": e.to_string(), "duree_ms": duree_ms}),
+                    )?;
+                    eprintln!("❌ {e}");
+                    Ok(ExitCode::FAILURE)
+                }
+            }
+        }
+        Commande::Journal { topic, limite } => {
+            let motif = topic.as_deref().map(Topic::motif).transpose()?;
+            for e in journal::ouvrir(&cli.journal)?.lire(motif.as_ref(), limite)? {
+                println!(
+                    "#{} {} {} [{}] {}",
+                    e.id, e.horodatage, e.topic, e.source, e.donnees
+                );
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Commande::Schema => {
             let schema = schemars::schema_for!(al_core::Manifest);

@@ -14,6 +14,8 @@ path = "src/main.rs"
 [dependencies]
 al-core.workspace = true
 al-verifier.workspace = true
+al-runtime.workspace = true
+al-store.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 schemars.workspace = true

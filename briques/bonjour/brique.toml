@@ -1,0 +1,30 @@
+[brique]
+nom = "bonjour"
+version = "0.1.0"
+genre = "outil"
+description = "Brique d'exemple : salue quelqu'un dans sa langue, et sert de test au noyau."
+
+[contrat]
+wit = "wit"
+monde = "bonjour"
+
+[execution]
+composant = "target/wasm32-wasip2/release/bonjour.wasm"
+memoire_mio = 16
+carburant_millions = 50
+
+[topics]
+publie = []
+ecoute = []
+
+[droits]
+fichiers = []
+reseau = []
+secrets = []
+
+[etapes]
+proprete = [
+  ["cargo", "fmt", "--check"],
+  ["cargo", "clippy", "--target", "wasm32-wasip2", "--", "-D", "warnings"],
+]
+verification = [["cargo", "build", "--release", "--target", "wasm32-wasip2"]]

@@ -241,3 +241,19 @@ fn les_sous_briques_sont_verifiees() {
         "une sous-brique cassée fait échouer la brique parente"
     );
 }
+
+#[test]
+fn composant_hors_de_la_brique() {
+    let d = tempfile::tempdir().unwrap();
+    let execution = format!(
+        "{CONTRAT}\n[execution]\ncomposant = \"/etc/passwd\"\nmemoire_mio = 16\ncarburant_millions = 1\n"
+    );
+    brique(
+        d.path(),
+        &manifeste(&execution, "", r#"["true"]"#, r#"["true"]"#),
+    );
+    assert_eq!(
+        codes(&verifier(d.path(), EXEC), Etape::Conformite),
+        ["C010"]
+    );
+}

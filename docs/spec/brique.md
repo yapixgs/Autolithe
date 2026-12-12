@@ -26,6 +26,11 @@ description = "Résume un texte en trois phrases."
 wit = "wit"                 # chemin relatif, dans la brique
 monde = "resume-texte"
 
+[execution]                 # facultatif : comment le noyau exécute la brique
+composant = "target/wasm32-wasip2/release/resume_texte.wasm"   # construit par etapes.verification
+memoire_mio = 32            # plafond de mémoire
+carburant_millions = 100    # plafond de calcul (boucle infinie => arrêt)
+
 [topics]
 publie = ["resume.produit"]          # sans joker
 ecoute = ["document.*", "texte.>"]   # `*` = un segment, `>` = la fin
@@ -69,5 +74,29 @@ vérifiées récursivement. `--json` donne un rapport lisible par les agents.
 | C007 | contrat WIT manquant (genre autre que `noyau`) |
 | C008 | contrat WIT hors de la brique, introuvable, illisible, ou monde absent |
 | C009 | étapes de propreté / vérification vides |
+| C010 | `execution.composant` hors de la brique |
 | E001 | une commande d'étape n'a pas pu démarrer |
 | E002 | une commande d'étape a échoué |
+
+## Exécution : `al run`
+
+```sh
+al run briques/bonjour saluer '{"qui": {"nom": "Yann", "langue": "fr"}}'
+# {"ok": "Bonjour, Yann !"}
+```
+
+- La brique est un **composant WebAssembly** (cible `wasm32-wasip2`), exécuté par wasmtime.
+- **Tuyau typé** : l'entrée est un objet `{"paramètre": valeur}`. Elle est confrontée au type
+  WIT avant l'appel ; un champ inconnu, manquant ou mal typé est refusé. Correspondance JSON ↔ WIT :
+  `record` = objet, `list`/`tuple` = tableau, `enum` = chaîne, `flags` = tableau de chaînes,
+  `option` = valeur ou `null`, `variant` = `{"cas": charge}`, `result` = `{"ok": …}` / `{"err": …}`.
+- **Droits** : seuls les dossiers de `droits.fichiers` sont visibles, en lecture seule. Ni réseau,
+  ni variables d'environnement.
+- **Quotas** : `memoire_mio` et `carburant_millions`.
+- Chaque exécution publie `brique.executee` ou `brique.echouee` dans le journal ; `al verifier`
+  publie `brique.verifiee` ou `brique.refusee`.
+
+## Journal : `al journal`
+
+Les événements sont ajoutés dans `.autolithe/journal.sqlite3` (option `--journal`), jamais
+modifiés ni supprimés. `al journal --topic 'brique.>' --limite 20`.

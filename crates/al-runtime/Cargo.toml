@@ -1,0 +1,18 @@
+[package]
+name = "al-runtime"
+description = "L'exécuteur d'Autolithe : une brique WebAssembly dans un bac à sable, avec ses quotas et ses droits."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+al-core.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+wasmtime.workspace = true
+wasmtime-wasi.workspace = true
+
+[lints]
+workspace = true

@@ -29,17 +29,23 @@ cargo build
 ./target/debug/al verifier .          # le dépôt se vérifie lui-même
 ./target/debug/al nouveau ma-brique   # crée briques/ma-brique, déjà conforme
 ./target/debug/al schema              # schéma JSON de brique.toml
+./target/debug/al run briques/bonjour saluer '{"qui": {"nom": "Yann", "langue": "fr"}}'
+./target/debug/al journal             # les derniers événements
 ```
 
 ## Feuille de route
 
 - [x] **Étape 0** — spécification `brique.toml`, `al verifier`, `al nouveau`, CI auto-vérifiée.
-- [ ] **Étape 1** — `al run` : exécuter une brique WebAssembly (wasmtime) avec entrée/sortie
+- [x] **Étape 1** — `al run` : exécuter une brique WebAssembly (wasmtime) avec entrée/sortie
       typées et capacités accordées ; journal d'événements.
 - [ ] **Étape 2** — serveur MCP + boucle du forgeur : l'IA fabrique une brique dont elle a besoin.
 - [ ] **Étape 3** — secrets par référence, capacité réseau.
 - [ ] **Étape 4** — briques externes (stockage, forge) : Autolithe s'héberge lui-même,
       GitHub devient un miroir.
+
+## Machine d'amorce
+
+[`amorce/`](amorce/) : la VM NixOS sur laquelle Autolithe démarre, entièrement déclarée.
 
 ## Licence
 

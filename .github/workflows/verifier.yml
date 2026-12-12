@@ -12,7 +12,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            briques/bonjour
       - run: cargo build --workspace
       # Le dépôt se vérifie avec son propre vérificateur.
       - run: ./target/debug/al verifier .

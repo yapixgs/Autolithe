@@ -15,6 +15,7 @@ pub const MANIFEST_FILE: &str = "brique.toml";
 pub struct Manifest {
     pub brique: Identite,
     pub contrat: Option<Contrat>,
+    pub execution: Option<Execution>,
     pub topics: Topics,
     pub droits: Droits,
     pub etapes: Etapes,
@@ -72,6 +73,18 @@ pub struct Contrat {
     pub wit: PathBuf,
     /// Nom du monde WIT que la brique implémente.
     pub monde: String,
+}
+
+/// Comment le noyau exécute la brique.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Execution {
+    /// Le composant WebAssembly construit par `etapes.verification`, relatif à la brique.
+    pub composant: PathBuf,
+    /// Plafond de mémoire, en Mio.
+    pub memoire_mio: u32,
+    /// Plafond de calcul, en millions d'unités de carburant wasmtime.
+    pub carburant_millions: u64,
 }
 
 /// Les topics publiés et écoutés sur le bus d'événements.
