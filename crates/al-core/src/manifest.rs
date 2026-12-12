@@ -85,6 +85,8 @@ pub struct Execution {
     pub memoire_mio: u32,
     /// Plafond de calcul, en millions d'unités de carburant wasmtime.
     pub carburant_millions: u64,
+    /// Plafond de temps réel, en secondes (une brique qui attend ne brûle pas de carburant).
+    pub duree_max_s: u32,
 }
 
 /// Les topics publiés et écoutés sur le bus d'événements.

@@ -246,7 +246,7 @@ fn les_sous_briques_sont_verifiees() {
 fn composant_hors_de_la_brique() {
     let d = tempfile::tempdir().unwrap();
     let execution = format!(
-        "{CONTRAT}\n[execution]\ncomposant = \"/etc/passwd\"\nmemoire_mio = 16\ncarburant_millions = 1\n"
+        "{CONTRAT}\n[execution]\ncomposant = \"/etc/passwd\"\nmemoire_mio = 16\ncarburant_millions = 1\nduree_max_s = 1\n"
     );
     brique(
         d.path(),

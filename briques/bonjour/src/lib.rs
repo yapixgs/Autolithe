@@ -21,6 +21,10 @@ impl Guest for Bonjour {
             n = std::hint::black_box(n.wrapping_add(1));
         }
     }
+
+    fn dormir() {
+        std::thread::sleep(std::time::Duration::from_secs(3600));
+    }
 }
 
 export!(Bonjour);

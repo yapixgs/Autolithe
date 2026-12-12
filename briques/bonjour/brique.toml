@@ -12,6 +12,7 @@ monde = "bonjour"
 composant = "target/wasm32-wasip2/release/bonjour.wasm"
 memoire_mio = 16
 carburant_millions = 50
+duree_max_s = 5
 
 [topics]
 publie = []

@@ -93,6 +93,54 @@ fn le_quota_de_carburant_arrete_une_boucle_infinie() {
 }
 
 #[test]
+fn le_delai_arrete_une_brique_qui_attend() {
+    let debut = std::time::Instant::now();
+    assert!(matches!(
+        appeler("dormir", &json!({})),
+        Err(ExecutionError::Delai(5))
+    ));
+    assert!(debut.elapsed() < std::time::Duration::from_secs(10));
+}
+
+/// Une copie de la brique dans un dossier temporaire, pour y poser des pièges.
+fn copie() -> (tempfile::TempDir, Manifest) {
+    let (dossier, manifeste) = &*BRIQUE;
+    let d = tempfile::tempdir().unwrap();
+    let composant = manifeste.execution.as_ref().unwrap().composant.clone();
+    std::fs::create_dir_all(d.path().join(composant.parent().unwrap())).unwrap();
+    std::fs::copy(dossier.join(&composant), d.path().join(&composant)).unwrap();
+    (d, manifeste.clone())
+}
+
+#[test]
+fn un_lien_symbolique_ne_fait_pas_sortir_de_la_brique() {
+    let (d, mut manifeste) = copie();
+    std::os::unix::fs::symlink("/", d.path().join("donnees")).unwrap();
+    manifeste.droits.fichiers = vec!["donnees".into()];
+    let r = executer(d.path(), &manifeste, "saluer", &json!({}));
+    assert!(matches!(r, Err(ExecutionError::Droit(_))), "{r:?}");
+
+    std::fs::create_dir(d.path().join("vrai")).unwrap();
+    manifeste.droits.fichiers = vec!["vrai".into()];
+    let r = executer(
+        d.path(),
+        &manifeste,
+        "saluer",
+        &json!({"qui": {"nom": "Yann", "langue": "fr"}}),
+    );
+    assert_eq!(r.unwrap(), json!({"ok": "Bonjour, Yann !"}));
+}
+
+#[test]
+fn un_composant_hors_de_la_brique_est_refuse() {
+    let (d, mut manifeste) = copie();
+    let execution = manifeste.execution.as_mut().unwrap();
+    execution.composant = BRIQUE.0.join(&execution.composant);
+    let r = executer(d.path(), &manifeste, "saluer", &json!({}));
+    assert!(matches!(r, Err(ExecutionError::Droit(_))), "{r:?}");
+}
+
+#[test]
 fn brique_sans_execution() {
     let (dossier, manifeste) = &*BRIQUE;
     let mut sans = manifeste.clone();

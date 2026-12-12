@@ -38,6 +38,8 @@ pub struct Evenement {
 pub enum JournalError {
     #[error("journal : {0}")]
     Sqlite(#[from] rusqlite::Error),
+    #[error("journal corrompu, événement #{id} : {raison}")]
+    Corrompu { id: i64, raison: String },
 }
 
 pub struct Journal {
@@ -48,6 +50,8 @@ impl Journal {
     /// Ouvre (ou crée) le journal du fichier `chemin`.
     pub fn ouvrir(chemin: &Path) -> Result<Self, JournalError> {
         let connexion = Connection::open(chemin)?;
+        // Sans cela, `INSERT OR REPLACE` supprime une ligne sans déclencher le refus.
+        connexion.execute_batch("PRAGMA recursive_triggers = ON;")?;
         connexion.execute_batch(SCHEMA)?;
         Ok(Self { connexion })
     }
@@ -68,10 +72,6 @@ impl Journal {
 
     /// Les `limite` derniers événements captés par `motif` (tous si `None`),
     /// du plus ancien au plus récent.
-    ///
-    /// # Panics
-    ///
-    /// Si le journal contient une ligne que le schéma aurait dû refuser.
     pub fn lire(
         &self,
         motif: Option<&Topic>,
@@ -81,25 +81,32 @@ impl Journal {
             "SELECT id, horodatage, topic, source, donnees FROM evenements ORDER BY id DESC",
         )?;
         let lignes = requete.query_map([], |ligne| {
-            let donnees: String = ligne.get(4)?;
-            Ok(Evenement {
-                id: ligne.get(0)?,
-                horodatage: ligne.get(1)?,
-                topic: ligne.get(2)?,
-                source: ligne.get(3)?,
-                donnees: serde_json::from_str(&donnees).expect("json_valid garanti par le schéma"),
-            })
+            Ok((
+                ligne.get::<_, i64>(0)?,
+                ligne.get::<_, String>(1)?,
+                ligne.get::<_, String>(2)?,
+                ligne.get::<_, String>(3)?,
+                ligne.get::<_, String>(4)?,
+            ))
         })?;
         let mut evenements = Vec::new();
-        for evenement in lignes {
-            let evenement = evenement?;
-            let topic =
-                Topic::publie(&evenement.topic).expect("seuls des topics valides sont publiés");
-            if motif.is_none_or(|m| m.capte(&topic)) {
-                evenements.push(evenement);
-                if evenements.len() == limite {
-                    break;
-                }
+        for ligne in lignes {
+            if evenements.len() == limite {
+                break;
+            }
+            let (id, horodatage, topic, source, donnees) = ligne?;
+            let corrompu = |raison: String| JournalError::Corrompu { id, raison };
+            let lu = Topic::publie(&topic).map_err(|e| corrompu(e.to_string()))?;
+            if motif.is_none_or(|m| m.capte(&lu)) {
+                let donnees =
+                    serde_json::from_str(&donnees).map_err(|e| corrompu(e.to_string()))?;
+                evenements.push(Evenement {
+                    id,
+                    horodatage,
+                    topic,
+                    source,
+                    donnees,
+                });
             }
         }
         evenements.reverse();
@@ -160,6 +167,37 @@ mod tests {
         );
         assert!(j.connexion.execute("DELETE FROM evenements", []).is_err());
         assert_eq!(j.lire(None, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn remplacer_est_refuse() {
+        let (_d, j) = journal();
+        j.publier(&Topic::publie("test.echoue").unwrap(), "x", &json!(1))
+            .unwrap();
+        let remplacement = j.connexion.execute(
+            "INSERT OR REPLACE INTO evenements (id, topic, source, donnees) VALUES (1, 'a.b', 'faux', '2')",
+            [],
+        );
+        assert!(remplacement.is_err());
+        assert_eq!(j.lire(None, 10).unwrap()[0].source, "x");
+    }
+
+    #[test]
+    fn limite_zero_et_ligne_corrompue() {
+        let (_d, j) = journal();
+        j.publier(&Topic::publie("a.b").unwrap(), "x", &json!(1))
+            .unwrap();
+        assert_eq!(j.lire(None, 0).unwrap().len(), 0);
+        j.connexion
+            .execute(
+                "INSERT INTO evenements (topic, source, donnees) VALUES ('Pas Bon', 'x', '1')",
+                [],
+            )
+            .unwrap();
+        assert!(matches!(
+            j.lire(None, 10),
+            Err(JournalError::Corrompu { id: 2, .. })
+        ));
     }
 
     #[test]

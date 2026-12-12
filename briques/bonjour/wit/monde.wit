@@ -13,4 +13,7 @@ world bonjour {
 
   /// Boucle sans fin : sert à tester le quota de carburant.
   export tourner: func();
+
+  /// Attend une heure : sert à tester le délai de temps réel.
+  export dormir: func();
 }

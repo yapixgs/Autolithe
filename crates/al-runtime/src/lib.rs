@@ -4,18 +4,21 @@
 //!   rien d'autre qu'à ce que le noyau lui donne.
 //! - **Droits** : seuls les dossiers de `droits.fichiers` sont visibles, en
 //!   lecture seule. Ni réseau, ni variables d'environnement.
-//! - **Quotas** : `execution.memoire_mio` et `execution.carburant_millions`.
+//! - **Quotas** : `execution.memoire_mio` (toutes mémoires confondues),
+//!   `execution.carburant_millions` (calcul) et `execution.duree_max_s` (temps réel).
 //! - **Tuyaux typés** : l'entrée JSON est vérifiée contre le type WIT avant
 //!   l'appel, la sortie est convertie en JSON.
 
 mod valeurs;
 
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use al_core::Manifest;
 use serde_json::Value;
 use wasmtime::component::{Component as Composant, Linker, ResourceTable, Val};
-use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder};
+use wasmtime::{Config, Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 #[derive(Debug, thiserror::Error)]
@@ -32,12 +35,18 @@ pub enum ExecutionError {
     Chargement(wasmtime::Error),
     #[error("la brique a échoué : {0:#}")]
     Piege(wasmtime::Error),
+    #[error("contrat non pris en charge par les tuyaux : {0}")]
+    Contrat(String),
+    #[error("sortie invalide : {0}")]
+    Sortie(String),
+    #[error("délai dépassé : plus de {0} s")]
+    Delai(u32),
 }
 
 struct Etat {
     wasi: WasiCtx,
     table: ResourceTable,
-    limites: StoreLimits,
+    limites: Limites,
 }
 
 impl WasiView for Etat {
@@ -53,6 +62,9 @@ impl WasiView for Etat {
 /// JSON dont les clés sont les noms des paramètres WIT. Rend la sortie en JSON :
 /// la valeur du résultat, ou `null` si la fonction ne rend rien.
 ///
+/// L'appel tourne dans un fil à part : au-delà de `execution.duree_max_s`, il est
+/// abandonné et l'erreur [`ExecutionError::Delai`] est rendue.
+///
 /// # Panics
 ///
 /// Si wasmtime refuse une configuration fixe du noyau (carburant, liaison WASI).
@@ -66,38 +78,90 @@ pub fn executer(
         .execution
         .as_ref()
         .ok_or_else(|| ExecutionError::PasExecutable(manifeste.brique.nom.clone()))?;
+    let racine = dossier
+        .canonicalize()
+        .map_err(|e| ExecutionError::Droit(format!("{} : {e}", dossier.display())))?;
+    let composant = confiner(&racine, &execution.composant)?;
+    let preouverts = manifeste
+        .droits
+        .fichiers
+        .iter()
+        .map(|f| Ok((confiner(&racine, Path::new(f))?, f.clone())))
+        .collect::<Result<Vec<_>, ExecutionError>>()?;
 
+    let quotas = Quotas {
+        octets: usize::try_from(execution.memoire_mio).expect("u32 tient dans usize") << 20,
+        carburant: execution.carburant_millions.saturating_mul(1_000_000),
+    };
+    let fonction = fonction.to_owned();
+    let entree = entree.clone();
+    let (envoi, reception) = mpsc::channel();
+    std::thread::spawn(move || {
+        let resultat = appeler(&composant, &preouverts, quotas, &fonction, &entree);
+        // Le récepteur a pu abandonner après le délai : rien à faire alors.
+        let _ = envoi.send(resultat);
+    });
+    let delai = Duration::from_secs(u64::from(execution.duree_max_s));
+    match reception.recv_timeout(delai) {
+        Ok(resultat) => resultat,
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(ExecutionError::Delai(execution.duree_max_s)),
+        Err(mpsc::RecvTimeoutError::Disconnected) => panic!("le fil d'exécution a paniqué"),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Quotas {
+    octets: usize,
+    carburant: u64,
+}
+
+/// Résout `relatif` dans la brique et refuse tout ce qui en sort, y compris par
+/// un lien symbolique.
+fn confiner(racine: &Path, relatif: &Path) -> Result<PathBuf, ExecutionError> {
+    let sort = || ExecutionError::Droit(format!("`{}` sort de la brique", relatif.display()));
+    if relatif.is_absolute() || relatif.components().any(|c| c == Component::ParentDir) {
+        return Err(sort());
+    }
+    let reel = racine
+        .join(relatif)
+        .canonicalize()
+        .map_err(|e| ExecutionError::Droit(format!("`{}` : {e}", relatif.display())))?;
+    if !reel.starts_with(racine) {
+        return Err(sort());
+    }
+    Ok(reel)
+}
+
+fn appeler(
+    composant: &Path,
+    preouverts: &[(PathBuf, String)],
+    quotas: Quotas,
+    fonction: &str,
+    entree: &Value,
+) -> Result<Value, ExecutionError> {
     let mut config = Config::new();
     config.consume_fuel(true);
     let moteur = Engine::new(&config).expect("configuration wasmtime valide");
-    let composant = Composant::from_file(&moteur, dossier.join(&execution.composant))
-        .map_err(ExecutionError::Chargement)?;
+    let composant = Composant::from_file(&moteur, composant).map_err(ExecutionError::Chargement)?;
 
     let mut wasi = WasiCtxBuilder::new();
     wasi.inherit_stderr();
-    for fichier in &manifeste.droits.fichiers {
-        let relatif = Path::new(fichier);
-        if relatif.is_absolute() || relatif.components().any(|c| c == Component::ParentDir) {
-            return Err(ExecutionError::Droit(format!(
-                "`{fichier}` sort de la brique"
-            )));
-        }
-        wasi.preopened_dir(dossier.join(relatif), fichier, FsPerms::ReadOnly)
-            .map_err(|e| ExecutionError::Droit(format!("`{fichier}` : {e:#}")))?;
+    for (hote, invite) in preouverts {
+        wasi.preopened_dir(hote, invite, FsPerms::ReadOnly)
+            .map_err(|e| ExecutionError::Droit(format!("`{invite}` : {e:#}")))?;
     }
 
-    let octets = usize::try_from(execution.memoire_mio).expect("u32 tient dans usize") << 20;
     let mut store = Store::new(
         &moteur,
         Etat {
             wasi: wasi.build(),
             table: ResourceTable::new(),
-            limites: StoreLimitsBuilder::new().memory_size(octets).build(),
+            limites: Limites::new(quotas.octets),
         },
     );
     store.limiter(|etat| &mut etat.limites);
     store
-        .set_fuel(execution.carburant_millions.saturating_mul(1_000_000))
+        .set_fuel(quotas.carburant)
         .expect("le carburant est activé");
 
     let mut liens = Linker::new(&moteur);
@@ -110,16 +174,82 @@ pub fn executer(
         .ok_or_else(|| ExecutionError::FonctionInconnue(fonction.to_owned()))?;
 
     let ty = func.ty(&store);
+    for t in ty.results() {
+        valeurs::pris_en_charge(&t).map_err(ExecutionError::Contrat)?;
+    }
     let parametres = parametres(&ty, entree).map_err(ExecutionError::Entree)?;
     let mut resultats = vec![Val::Bool(false); ty.results().len()];
     func.call(&mut store, &parametres, &mut resultats)
         .map_err(ExecutionError::Piege)?;
 
-    Ok(match resultats.as_slice() {
-        [] => Value::Null,
-        [seul] => valeurs::vers_json(seul),
-        plusieurs => Value::Array(plusieurs.iter().map(valeurs::vers_json).collect()),
+    let sortie = resultats
+        .iter()
+        .map(valeurs::vers_json)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(ExecutionError::Sortie)?;
+    Ok(match <[Value; 1]>::try_from(sortie) {
+        Ok([seule]) => seule,
+        Err(sortie) if sortie.is_empty() => Value::Null,
+        Err(plusieurs) => Value::Array(plusieurs),
     })
+}
+
+/// Plafonds du bac à sable : la mémoire est comptée **au total** sur toutes les
+/// mémoires linéaires, et les tables sont bornées.
+struct Limites {
+    octets_max: usize,
+    octets_utilises: usize,
+}
+
+/// Plafond d'éléments par table.
+const ELEMENTS_DE_TABLE_MAX: usize = 100_000;
+/// Plafond d'instances, de mémoires et de tables par brique.
+const OBJETS_MAX: usize = 100;
+
+impl Limites {
+    fn new(octets_max: usize) -> Self {
+        Self {
+            octets_max,
+            octets_utilises: 0,
+        }
+    }
+}
+
+impl ResourceLimiter for Limites {
+    fn memory_growing(
+        &mut self,
+        actuel: usize,
+        voulu: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        let apres = self.octets_utilises - actuel + voulu;
+        if apres > self.octets_max {
+            return Ok(false);
+        }
+        self.octets_utilises = apres;
+        Ok(true)
+    }
+
+    fn table_growing(
+        &mut self,
+        _actuel: usize,
+        voulu: usize,
+        _maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        Ok(voulu <= ELEMENTS_DE_TABLE_MAX)
+    }
+
+    fn instances(&self) -> usize {
+        OBJETS_MAX
+    }
+
+    fn tables(&self) -> usize {
+        OBJETS_MAX
+    }
+
+    fn memories(&self) -> usize {
+        OBJETS_MAX
+    }
 }
 
 fn parametres(

@@ -30,6 +30,7 @@ monde = "resume-texte"
 composant = "target/wasm32-wasip2/release/resume_texte.wasm"   # construit par etapes.verification
 memoire_mio = 32            # plafond de mémoire
 carburant_millions = 100    # plafond de calcul (boucle infinie => arrêt)
+duree_max_s = 10            # plafond de temps réel (une attente ne brûle pas de carburant)
 
 [topics]
 publie = ["resume.produit"]          # sans joker
@@ -90,9 +91,11 @@ al run briques/bonjour saluer '{"qui": {"nom": "Yann", "langue": "fr"}}'
   WIT avant l'appel ; un champ inconnu, manquant ou mal typé est refusé. Correspondance JSON ↔ WIT :
   `record` = objet, `list`/`tuple` = tableau, `enum` = chaîne, `flags` = tableau de chaînes,
   `option` = valeur ou `null`, `variant` = `{"cas": charge}`, `result` = `{"ok": …}` / `{"err": …}`.
-- **Droits** : seuls les dossiers de `droits.fichiers` sont visibles, en lecture seule. Ni réseau,
-  ni variables d'environnement.
-- **Quotas** : `memoire_mio` et `carburant_millions`.
+- **Droits** : seuls les dossiers de `droits.fichiers` sont visibles, en lecture seule, et ils
+  doivent rester dans la brique (liens symboliques compris). Ni réseau, ni variables d'environnement.
+- **Quotas** : `memoire_mio` (toutes mémoires confondues, tables bornées), `carburant_millions`,
+  `duree_max_s`.
+- Types refusés dans un tuyau : ressources, `future`, `stream`, `option<option<…>>`.
 - Chaque exécution publie `brique.executee` ou `brique.echouee` dans le journal ; `al verifier`
   publie `brique.verifiee` ou `brique.refusee`.
 

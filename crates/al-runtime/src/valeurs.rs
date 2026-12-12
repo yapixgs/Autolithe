@@ -39,8 +39,15 @@ pub(crate) fn vers_val(v: &Value, ty: &Type, ou: &str) -> Result<Val, String> {
         Type::U32 => Val::U32(entier(v, ou)?),
         Type::S64 => Val::S64(entier(v, ou)?),
         Type::U64 => Val::U64(entier(v, ou)?),
-        #[allow(clippy::cast_possible_truncation)]
-        Type::Float32 => Val::Float32(v.as_f64().ok_or_else(|| attendu("un nombre"))? as f32),
+        Type::Float32 => {
+            let f = v.as_f64().ok_or_else(|| attendu("un nombre"))?;
+            #[allow(clippy::cast_possible_truncation)]
+            let f32 = f as f32;
+            if !f32.is_finite() {
+                return Err(attendu("un nombre dans les limites d'un f32"));
+            }
+            Val::Float32(f32)
+        }
         Type::Float64 => Val::Float64(v.as_f64().ok_or_else(|| attendu("un nombre"))?),
         Type::Char => {
             let s = v.as_str().ok_or_else(|| attendu("un caractère"))?;
@@ -72,6 +79,11 @@ pub(crate) fn vers_val(v: &Value, ty: &Type, ou: &str) -> Result<Val, String> {
             Val::Enum(nom.to_owned())
         }
         Type::Flags(f) => drapeaux(v, f, ou)?,
+        Type::Option(o) if matches!(o.ty(), Type::Option(_)) => {
+            return Err(format!(
+                "{ou} : option<option<…>> n'est pas pris en charge par les tuyaux"
+            ));
+        }
         Type::Option(o) => match v {
             Value::Null => Val::Option(None),
             _ => Val::Option(Some(Box::new(vers_val(v, &o.ty(), ou)?))),
@@ -191,10 +203,46 @@ fn charge_vers_val(
     }
 }
 
+/// Le type peut-il traverser un tuyau ? Refuse les ressources, flux, futurs et
+/// les options imbriquées (ambiguës en JSON).
+pub(crate) fn pris_en_charge(ty: &Type) -> Result<(), String> {
+    let charge = |t: Option<Type>| t.as_ref().map_or(Ok(()), pris_en_charge);
+    match ty {
+        Type::Bool
+        | Type::S8
+        | Type::U8
+        | Type::S16
+        | Type::U16
+        | Type::S32
+        | Type::U32
+        | Type::S64
+        | Type::U64
+        | Type::Float32
+        | Type::Float64
+        | Type::Char
+        | Type::String
+        | Type::Enum(_)
+        | Type::Flags(_) => Ok(()),
+        Type::List(l) => pris_en_charge(&l.ty()),
+        Type::Record(r) => r.fields().try_for_each(|c| pris_en_charge(&c.ty)),
+        Type::Tuple(t) => t.types().try_for_each(|t| pris_en_charge(&t)),
+        Type::Variant(v) => v.cases().try_for_each(|c| charge(c.ty)),
+        Type::Option(o) if matches!(o.ty(), Type::Option(_)) => Err("option<option<…>>".to_owned()),
+        Type::Option(o) => pris_en_charge(&o.ty()),
+        Type::Result(r) => charge(r.ok()).and(charge(r.err())),
+        autre => Err(format!("{autre:?}")),
+    }
+}
+
 /// Valeur WIT → JSON. Forme symétrique de [`vers_val`].
-pub(crate) fn vers_json(v: &Val) -> Value {
-    let charge = |c: &Option<Box<Val>>| c.as_deref().map_or(Value::Null, vers_json);
-    match v {
+pub(crate) fn vers_json(v: &Val) -> Result<Value, String> {
+    let charge = |c: &Option<Box<Val>>| c.as_deref().map_or(Ok(Value::Null), vers_json);
+    let nombre = |f: f64| {
+        serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .ok_or_else(|| format!("nombre non fini {f}"))
+    };
+    Ok(match v {
         Val::Bool(b) => json!(b),
         Val::S8(i) => json!(i),
         Val::U8(i) => json!(i),
@@ -204,25 +252,25 @@ pub(crate) fn vers_json(v: &Val) -> Value {
         Val::U32(i) => json!(i),
         Val::S64(i) => json!(i),
         Val::U64(i) => json!(i),
-        Val::Float32(f) => json!(f),
-        Val::Float64(f) => json!(f),
+        Val::Float32(f) => nombre(f64::from(*f))?,
+        Val::Float64(f) => nombre(*f)?,
         Val::Char(c) => json!(c.to_string()),
         Val::String(s) => json!(s),
         Val::List(l) | Val::Tuple(l) | Val::FixedLengthList(l) => {
-            Value::Array(l.iter().map(vers_json).collect())
+            Value::Array(l.iter().map(vers_json).collect::<Result<_, _>>()?)
         }
         Val::Record(champs) => Value::Object(
             champs
                 .iter()
-                .map(|(k, v)| (k.clone(), vers_json(v)))
-                .collect::<Map<_, _>>(),
+                .map(|(k, v)| Ok((k.clone(), vers_json(v)?)))
+                .collect::<Result<Map<_, _>, String>>()?,
         ),
         Val::Enum(nom) => json!(nom),
         Val::Flags(noms) => json!(noms),
-        Val::Option(o) => charge(o),
-        Val::Variant(nom, c) => json!({ nom: charge(c) }),
-        Val::Result(Ok(c)) => json!({ "ok": charge(c) }),
-        Val::Result(Err(c)) => json!({ "err": charge(c) }),
-        autre => panic!("valeur WIT {autre:?} impossible en sortie de tuyau"),
-    }
+        Val::Option(o) => charge(o)?,
+        Val::Variant(nom, c) => json!({ nom: charge(c)? }),
+        Val::Result(Ok(c)) => json!({ "ok": charge(c)? }),
+        Val::Result(Err(c)) => json!({ "err": charge(c)? }),
+        autre => return Err(format!("valeur {autre:?} non prise en charge")),
+    })
 }
