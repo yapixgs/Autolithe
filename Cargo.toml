@@ -13,11 +13,13 @@ rust-version = "1.90"
 [workspace.dependencies]
 al-atelier = { path = "crates/al-atelier" }
 al-core = { path = "crates/al-core" }
+al-harnais = { path = "crates/al-harnais" }
 al-verifier = { path = "crates/al-verifier" }
 al-runtime = { path = "crates/al-runtime" }
 al-store = { path = "crates/al-store" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+jsonschema = { version = "0.66", default-features = false }
 regex = "1"
 rusqlite = { version = "0.44", features = ["bundled"] }
 schemars = { version = "1", features = ["semver1"] }
@@ -27,6 +29,7 @@ serde_json = "1"
 tempfile = "3"
 thiserror = "2"
 toml = "1"
+ureq = { version = "3", features = ["json"] }
 wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
 wasmtime-wasi = "51"
 wit-parser = "0.264"
@@ -39,3 +42,4 @@ pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
+doc_markdown = "allow"

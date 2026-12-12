@@ -1,0 +1,38 @@
+[brique]
+nom = "developpeur"
+version = "0.1.0"
+genre = "agent"
+description = "Agent développeur : réalise une tâche du plan dans une brique, jusqu'à ce qu'elle passe la vérification."
+
+[harnais]
+role = "développeur : réalise une tâche dans une brique"
+modele = "defaut"
+consignes = "consignes.md"
+outils = [
+  "briques_lister",
+  "brique_lister_fichiers",
+  "brique_lire_fichier",
+  "brique_creer",
+  "brique_ecrire_fichier",
+  "brique_verifier",
+  "brique_executer",
+  "journal_lire",
+  "*__*",
+]
+sortie = "sortie.schema.json"
+tours_max = 40
+
+[topics]
+publie = []
+ecoute = ["tache.assignee"]
+
+[droits]
+fichiers = []
+reseau = []
+secrets = []
+
+[etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = []
+proprete = []
+verification = []

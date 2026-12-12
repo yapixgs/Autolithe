@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "brique": {"type": "string"},
+    "resume": {"type": "string", "description": "Ce qui a été fait."},
+    "fichiers": {"type": "array", "items": {"type": "string"}},
+    "essai": {"type": "string", "description": "Ce que l'exécution de la brique a montré."},
+    "remarques": {"type": "array", "items": {"type": "string"}}
+  },
+  "required": ["brique", "resume", "fichiers", "essai", "remarques"],
+  "additionalProperties": false
+}

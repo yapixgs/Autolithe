@@ -33,6 +33,7 @@ podman build -t localhost/autolithe-rust:1.100.1 environnements/rust   # l'envir
 ./target/debug/al run briques/bonjour saluer '{"qui": {"nom": "Yann", "langue": "fr"}}'
 ./target/debug/al journal             # les derniers événements
 ./target/debug/al mcp .               # l'atelier en MCP, pour une IA
+./target/debug/al demander "…"        # une intention, réalisée par les agents
 ```
 
 ## Feuille de route
@@ -42,7 +43,8 @@ podman build -t localhost/autolithe-rust:1.100.1 environnements/rust   # l'envir
       typées et capacités accordées ; journal d'événements.
 - [x] **Étape 2a** — l'atelier en MCP : l'IA lit, crée, écrit, vérifie et exécute des briques ;
       chaque brique construite devient un outil. Voir [docs/atelier.md](docs/atelier.md).
-- [ ] **Étape 2b** — la boucle du forgeur intégrée : `al forger "<besoin>"` avec un modèle au choix.
+- [x] **Étape 2b** — le harnais : `al demander "<intention>"`, l'agent architecte découpe, l'agent
+      développeur réalise, le noyau vérifie. Voir [docs/harnais.md](docs/harnais.md).
 - [ ] **Étape 3** — secrets par référence, capacité réseau.
 - [ ] **Étape 4** — briques externes (stockage, forge) : Autolithe s'héberge lui-même,
       GitHub devient un miroir.

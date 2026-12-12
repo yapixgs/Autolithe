@@ -3,7 +3,7 @@
 mod journal;
 mod sortie;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use al_core::Topic;
@@ -63,6 +63,18 @@ enum Commande {
         #[arg(long, default_value_t = 20)]
         limite: usize,
     },
+    /// Confie une intention aux agents : l'architecte la découpe en tâches, le
+    /// développeur réalise chacune, le noyau vérifie chaque brique.
+    Demander {
+        /// L'intention, en langage naturel.
+        intention: String,
+        /// Brique racine (le noyau et ses sous-briques, dont les agents).
+        #[arg(long, default_value = ".")]
+        racine: PathBuf,
+        /// Profils des modèles.
+        #[arg(long, default_value = "modeles.toml")]
+        modeles: PathBuf,
+    },
     /// Affiche le schéma JSON de `brique.toml`.
     Schema,
     /// Sert l'atelier en MCP sur stdio : l'IA utilise les briques comme outils.
@@ -81,6 +93,32 @@ enum Commande {
     },
 }
 
+fn demander(cli: &Cli, intention: &str, racine: &Path, modeles: &Path) -> anyhow::Result<ExitCode> {
+    let profils = al_harnais::Profils::charger(modeles).map_err(|e| anyhow!(e))?;
+    let atelier = al_atelier::Atelier::new(
+        racine.to_path_buf(),
+        journal::ouvrir(&cli.journal)?,
+        isolation(&cli.moteur, cli.sans_isolation),
+    );
+    let bilan = al_harnais::demander(&atelier, &mut FabriqueProfils(profils), intention)
+        .map_err(|e| anyhow!(e))?;
+    println!("{}", serde_json::to_string_pretty(&bilan)?);
+    Ok(if bilan["reussie"] == true {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// Les modèles des agents, d'après `modeles.toml`.
+struct FabriqueProfils(al_harnais::Profils);
+
+impl al_harnais::Fabrique for FabriqueProfils {
+    fn modele(&mut self, agent: &al_harnais::Agent) -> Result<Box<dyn al_harnais::Modele>, String> {
+        Ok(Box::new(self.0.client(&agent.harnais().modele)?))
+    }
+}
+
 fn isolation(moteur: &str, sans: bool) -> al_verifier::Isolation {
     if sans {
         al_verifier::Isolation::Aucune
@@ -93,20 +131,20 @@ fn isolation(moteur: &str, sans: bool) -> al_verifier::Isolation {
 
 fn main() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
-    match cli.commande {
+    match &cli.commande {
         Commande::Verifier {
             chemin,
             conformite,
             json,
         } => {
             let rapport = al_verifier::verifier(
-                &chemin,
+                chemin,
                 &al_verifier::Options {
                     executer: !conformite,
                     isolation: isolation(&cli.moteur, cli.sans_isolation),
                 },
             );
-            if json {
+            if *json {
                 println!("{}", serde_json::to_string_pretty(&rapport)?);
             } else {
                 sortie::afficher(&rapport, 0);
@@ -133,11 +171,10 @@ fn main() -> anyhow::Result<ExitCode> {
             entree,
         } => {
             let entree: serde_json::Value =
-                serde_json::from_str(&entree).context("l'entrée n'est pas du JSON")?;
-            let manifeste = al_core::Manifest::charger(&brique)?;
+                serde_json::from_str(entree).context("l'entrée n'est pas du JSON")?;
+            let manifeste = al_core::Manifest::charger(brique)?;
             let journal = journal::ouvrir(&cli.journal)?;
-            match al_atelier::executer_et_publier(&journal, &brique, &manifeste, &fonction, &entree)
-            {
+            match al_atelier::executer_et_publier(&journal, brique, &manifeste, fonction, &entree) {
                 Ok(sortie) => {
                     println!("{}", serde_json::to_string_pretty(&sortie)?);
                     Ok(ExitCode::SUCCESS)
@@ -150,7 +187,7 @@ fn main() -> anyhow::Result<ExitCode> {
         }
         Commande::Journal { topic, limite } => {
             let motif = topic.as_deref().map(Topic::motif).transpose()?;
-            for e in journal::ouvrir(&cli.journal)?.lire(motif.as_ref(), limite)? {
+            for e in journal::ouvrir(&cli.journal)?.lire(motif.as_ref(), *limite)? {
                 println!(
                     "#{} {} {} [{}] {}",
                     e.id, e.horodatage, e.topic, e.source, e.donnees
@@ -158,9 +195,14 @@ fn main() -> anyhow::Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Commande::Demander {
+            intention,
+            racine,
+            modeles,
+        } => demander(&cli, intention, racine, modeles),
         Commande::Mcp { racine } => {
             let atelier = al_atelier::Atelier::new(
-                racine,
+                racine.clone(),
                 journal::ouvrir(&cli.journal)?,
                 isolation(&cli.moteur, cli.sans_isolation),
             );
@@ -173,7 +215,7 @@ fn main() -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Commande::Nouveau { nom, dans } => {
-            let chemin = al_atelier::nouveau::creer(&dans, &nom).map_err(|e| anyhow!(e))?;
+            let chemin = al_atelier::nouveau::creer(dans, nom).map_err(|e| anyhow!(e))?;
             println!("brique créée : {}", chemin.display());
             Ok(ExitCode::SUCCESS)
         }
