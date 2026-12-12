@@ -70,6 +70,40 @@ impl Journal {
         Ok(self.connexion.last_insert_rowid())
     }
 
+    /// Les événements d'identifiant supérieur à `apres`, du plus ancien au plus
+    /// récent, au plus `limite`.
+    pub fn depuis(&self, apres: i64, limite: usize) -> Result<Vec<Evenement>, JournalError> {
+        let mut requete = self.connexion.prepare(
+            "SELECT id, horodatage, topic, source, donnees FROM evenements WHERE id > ?1 ORDER BY id LIMIT ?2",
+        )?;
+        let limite = i64::try_from(limite).unwrap_or(i64::MAX);
+        let lignes = requete.query_map(params![apres, limite], |ligne| {
+            Ok((
+                ligne.get::<_, i64>(0)?,
+                ligne.get::<_, String>(1)?,
+                ligne.get::<_, String>(2)?,
+                ligne.get::<_, String>(3)?,
+                ligne.get::<_, String>(4)?,
+            ))
+        })?;
+        let mut evenements = Vec::new();
+        for ligne in lignes {
+            let (id, horodatage, topic, source, donnees) = ligne?;
+            let donnees = serde_json::from_str(&donnees).map_err(|e| JournalError::Corrompu {
+                id,
+                raison: e.to_string(),
+            })?;
+            evenements.push(Evenement {
+                id,
+                horodatage,
+                topic,
+                source,
+                donnees,
+            });
+        }
+        Ok(evenements)
+    }
+
     /// Les `limite` derniers événements captés par `motif` (tous si `None`),
     /// du plus ancien au plus récent.
     pub fn lire(
@@ -198,6 +232,18 @@ mod tests {
             j.lire(None, 10),
             Err(JournalError::Corrompu { id: 2, .. })
         ));
+    }
+
+    #[test]
+    fn depuis_un_identifiant() {
+        let (_d, j) = journal();
+        for i in 0..5 {
+            j.publier(&Topic::publie("a.b").unwrap(), "x", &json!(i))
+                .unwrap();
+        }
+        let e = j.depuis(2, 2).unwrap();
+        assert_eq!(e.iter().map(|e| e.id).collect::<Vec<_>>(), [3, 4]);
+        assert_eq!(j.depuis(5, 10).unwrap().len(), 0);
     }
 
     #[test]

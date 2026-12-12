@@ -123,6 +123,13 @@ impl Profils {
     }
 }
 
+/// Les profils fournissent le modèle de chaque agent, selon `harnais.modele`.
+impl crate::Fabrique for Profils {
+    fn modele(&mut self, agent: &crate::Agent) -> Result<Box<dyn Modele>, String> {
+        Ok(Box::new(self.client(&agent.harnais().modele)?))
+    }
+}
+
 /// Client de l'API `chat/completions` (OpenAI, OpenRouter, Mistral, Groq, Ollama…).
 pub struct OpenAi {
     url: String,

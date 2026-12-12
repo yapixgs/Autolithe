@@ -34,6 +34,7 @@ podman build -t localhost/autolithe-rust:1.100.1 environnements/rust   # l'envir
 ./target/debug/al journal             # les derniers événements
 ./target/debug/al mcp .               # l'atelier en MCP, pour une IA
 ./target/debug/al demander "…"        # une intention, réalisée par les agents
+./target/debug/al pupitre             # l'interface web sur http://127.0.0.1:7878
 ```
 
 ## Feuille de route

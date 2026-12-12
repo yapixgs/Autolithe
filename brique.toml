@@ -6,7 +6,13 @@ genre = "noyau"
 description = "Le noyau d'Autolithe : briques, tuyaux, topics et boucle de vérification."
 
 [topics]
-publie = ["brique.verifiee", "brique.refusee", "brique.executee", "brique.echouee"]
+publie = [
+  "brique.verifiee", "brique.refusee", "brique.executee", "brique.echouee",
+  "brique.creee", "brique.modifiee", "besoin.capacite",
+  "intention.recue", "intention.realisee", "intention.echouee",
+  "tache.assignee", "tache.terminee", "tache.reprise", "tache.echouee",
+  "agent.demarre", "agent.action", "agent.termine", "agent.abandon",
+]
 ecoute = []
 
 [droits]
