@@ -1,0 +1,22 @@
+# Le dépôt est lui-même une brique : `al verifier` le vérifie avec son propre vérificateur.
+[brique]
+nom = "autolithe"
+version = "0.1.0"
+genre = "noyau"
+description = "Le noyau d'Autolithe : briques, tuyaux, topics et boucle de vérification."
+
+[topics]
+publie = ["brique.verifiee", "brique.refusee"]
+ecoute = []
+
+[droits]
+fichiers = ["."]
+reseau = []
+secrets = []
+
+[etapes]
+proprete = [
+  ["cargo", "fmt", "--all", "--check"],
+  ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"],
+]
+verification = [["cargo", "test", "--workspace"]]

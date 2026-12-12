@@ -1,0 +1,133 @@
+//! Étape 1 : la conformité, contrôlée par le noyau lui-même.
+
+use std::path::Path;
+use std::sync::LazyLock;
+
+use al_core::{Genre, Manifest, Topic};
+use regex::Regex;
+
+use crate::Probleme;
+
+static NOM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$").unwrap());
+static SECRET: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$").unwrap());
+
+/// Fichiers obligatoires dans toute brique, en plus de `brique.toml`.
+const FICHIERS_OBLIGATOIRES: &[&str] = &["README.md"];
+
+fn probleme(code: &'static str, message: impl Into<String>) -> Probleme {
+    Probleme {
+        code,
+        message: message.into(),
+    }
+}
+
+/// Contrôle la conformité. Rend le manifeste s'il a pu être lu, même si
+/// d'autres règles échouent, pour que le rapport porte le nom de la brique.
+pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
+    let manifeste = match Manifest::charger(chemin) {
+        Ok(m) => m,
+        Err(e) => return (None, vec![probleme("C001", e.to_string())]),
+    };
+    let mut problemes = Vec::new();
+
+    let identite = &manifeste.brique;
+    if !NOM.is_match(&identite.nom) {
+        problemes.push(probleme(
+            "C002",
+            format!(
+                "nom `{}` : attendu en kebab-case (`mon-outil`)",
+                identite.nom
+            ),
+        ));
+    }
+    if identite.description.trim().is_empty() {
+        problemes.push(probleme("C003", "description vide"));
+    }
+    for fichier in FICHIERS_OBLIGATOIRES {
+        if !chemin.join(fichier).is_file() {
+            problemes.push(probleme(
+                "C004",
+                format!("fichier obligatoire absent : {fichier}"),
+            ));
+        }
+    }
+
+    for topic in &manifeste.topics.publie {
+        if let Err(e) = Topic::publie(topic) {
+            problemes.push(probleme("C005", format!("topics.publie : {e}")));
+        }
+    }
+    for topic in &manifeste.topics.ecoute {
+        if let Err(e) = Topic::motif(topic) {
+            problemes.push(probleme("C005", format!("topics.ecoute : {e}")));
+        }
+    }
+
+    for secret in &manifeste.droits.secrets {
+        if !SECRET.is_match(secret) {
+            problemes.push(probleme(
+                "C006",
+                format!("secret `{secret}` : une référence s'écrit en MAJUSCULES_SOULIGNEES"),
+            ));
+        }
+    }
+
+    match (&manifeste.contrat, identite.genre) {
+        (None, Genre::Noyau) => {}
+        (None, genre) => problemes.push(probleme(
+            "C007",
+            format!("une brique de genre `{genre}` doit déclarer un [contrat] WIT"),
+        )),
+        (Some(contrat), _) => problemes.extend(controler_wit(chemin, &contrat.wit, &contrat.monde)),
+    }
+
+    if manifeste.etapes.proprete.is_empty() || manifeste.etapes.verification.is_empty() {
+        problemes.push(probleme(
+            "C009",
+            "etapes.proprete et etapes.verification doivent chacune lister au moins une commande",
+        ));
+    }
+    if manifeste
+        .etapes
+        .proprete
+        .iter()
+        .chain(&manifeste.etapes.verification)
+        .any(Vec::is_empty)
+    {
+        problemes.push(probleme("C009", "une commande d'étape est un tableau vide"));
+    }
+
+    (Some(manifeste), problemes)
+}
+
+/// Le contrat WIT existe, reste dans la brique, se lit et contient le monde.
+fn controler_wit(chemin: &Path, wit: &Path, monde: &str) -> Vec<Probleme> {
+    if wit.is_absolute()
+        || wit
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
+        return vec![probleme(
+            "C008",
+            format!("contrat.wit `{}` doit rester dans la brique", wit.display()),
+        )];
+    }
+    let complet = chemin.join(wit);
+    if !complet.exists() {
+        return vec![probleme(
+            "C008",
+            format!("contrat.wit `{}` introuvable", wit.display()),
+        )];
+    }
+    let mut resolve = wit_parser::Resolve::default();
+    let paquet = match resolve.push_path(&complet) {
+        Ok((paquet, _)) => paquet,
+        Err(e) => return vec![probleme("C008", format!("contrat WIT illisible : {e:#}"))],
+    };
+    match resolve.select_world(&[paquet], Some(monde)) {
+        Ok(_) => vec![],
+        Err(e) => vec![probleme("C008", format!("monde `{monde}` : {e:#}"))],
+    }
+}

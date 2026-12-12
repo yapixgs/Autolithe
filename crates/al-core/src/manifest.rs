@@ -1,0 +1,196 @@
+//! Le manifeste d'une brique : `brique.toml`.
+
+use std::path::{Path, PathBuf};
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Nom du fichier manifeste à la racine de chaque brique.
+pub const MANIFEST_FILE: &str = "brique.toml";
+
+/// Le contenu de `brique.toml`. Toutes les sections sont obligatoires, sauf
+/// `contrat` qui n'est facultatif que pour une brique de genre `noyau`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub brique: Identite,
+    pub contrat: Option<Contrat>,
+    pub topics: Topics,
+    pub droits: Droits,
+    pub etapes: Etapes,
+}
+
+/// Identité et empreinte de la brique.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Identite {
+    /// Identifiant unique, en kebab-case (`verificateur-wit`).
+    pub nom: String,
+    /// Version `SemVer`. Un contrat cassé impose une nouvelle version majeure.
+    pub version: semver::Version,
+    pub genre: Genre,
+    /// Une phrase : ce que fait la brique.
+    pub description: String,
+}
+
+/// Le genre d'une brique.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Genre {
+    /// Le noyau lui-même (la brique racine du dépôt).
+    Noyau,
+    /// Une fonction pure ou un outil appelé par tuyau.
+    Outil,
+    /// Un agent IA (harnais + modèle).
+    Agent,
+    /// Un service qui tourne en continu.
+    Service,
+    /// Une couche anti-corruption vers un système externe.
+    Traduction,
+    /// Un élément d'infrastructure (stockage, forge…).
+    Infra,
+}
+
+impl std::fmt::Display for Genre {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Genre::Noyau => "noyau",
+            Genre::Outil => "outil",
+            Genre::Agent => "agent",
+            Genre::Service => "service",
+            Genre::Traduction => "traduction",
+            Genre::Infra => "infra",
+        })
+    }
+}
+
+/// Contrat des tuyaux : un monde WIT décrit ce que la brique reçoit et produit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Contrat {
+    /// Chemin du dossier ou du fichier WIT, relatif à la brique.
+    pub wit: PathBuf,
+    /// Nom du monde WIT que la brique implémente.
+    pub monde: String,
+}
+
+/// Les topics publiés et écoutés sur le bus d'événements.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Topics {
+    /// Topics que la brique publie. Pas de joker.
+    pub publie: Vec<String>,
+    /// Topics que la brique écoute. Jokers : `*` (un segment), `>` (la fin).
+    pub ecoute: Vec<String>,
+}
+
+/// Liste blanche des droits. Tout ce qui n'est pas listé est refusé.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Droits {
+    /// Chemins accessibles, relatifs à la brique.
+    pub fichiers: Vec<String>,
+    /// Hôtes réseau joignables.
+    pub reseau: Vec<String>,
+    /// Références de secrets utilisables (`PROD_DEPLOY_KEY`). Jamais les valeurs.
+    pub secrets: Vec<String>,
+}
+
+/// Les commandes de la boucle « conformité → propreté → vérification ».
+///
+/// La conformité est contrôlée par le noyau. La propreté (format, lint) et la
+/// vérification (tests) sont déclarées par la brique, dans son langage.
+/// Chaque commande est un tableau d'arguments, lancé sans shell depuis le
+/// dossier de la brique.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Etapes {
+    pub proprete: Vec<Vec<String>>,
+    pub verification: Vec<Vec<String>>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ManifestError {
+    #[error("impossible de lire {chemin}: {source}")]
+    Lecture {
+        chemin: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{chemin} n'est pas un brique.toml valide: {source}")]
+    Format {
+        chemin: PathBuf,
+        source: Box<toml::de::Error>,
+    },
+}
+
+impl Manifest {
+    /// Lit et désérialise `brique.toml` dans le dossier `brique`.
+    pub fn charger(brique: &Path) -> Result<Self, ManifestError> {
+        let chemin = brique.join(MANIFEST_FILE);
+        let texte = std::fs::read_to_string(&chemin).map_err(|source| ManifestError::Lecture {
+            chemin: chemin.clone(),
+            source,
+        })?;
+        toml::from_str(&texte).map_err(|source| ManifestError::Format {
+            chemin,
+            source: Box::new(source),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINIMAL: &str = r#"
+[brique]
+nom = "bonjour"
+version = "0.1.0"
+genre = "outil"
+description = "Dit bonjour."
+
+[contrat]
+wit = "wit"
+monde = "bonjour"
+
+[topics]
+publie = ["bonjour.dit"]
+ecoute = []
+
+[droits]
+fichiers = []
+reseau = []
+secrets = []
+
+[etapes]
+proprete = [["cargo", "fmt", "--check"]]
+verification = [["cargo", "test"]]
+"#;
+
+    #[test]
+    fn lit_un_manifeste_minimal() {
+        let m: Manifest = toml::from_str(MINIMAL).unwrap();
+        assert_eq!(m.brique.nom, "bonjour");
+        assert_eq!(m.brique.genre, Genre::Outil);
+        assert_eq!(m.brique.version, semver::Version::new(0, 1, 0));
+        assert_eq!(m.etapes.proprete, vec![vec!["cargo", "fmt", "--check"]]);
+    }
+
+    #[test]
+    fn refuse_un_champ_inconnu() {
+        let texte = MINIMAL.replace("[droits]", "[droits]\nroot = true");
+        assert!(toml::from_str::<Manifest>(&texte).is_err());
+    }
+
+    #[test]
+    fn refuse_une_section_manquante() {
+        let texte = MINIMAL.replace("[droits]\nfichiers = []\nreseau = []\nsecrets = []\n", "");
+        assert!(toml::from_str::<Manifest>(&texte).is_err());
+    }
+
+    #[test]
+    fn refuse_une_version_non_semver() {
+        let texte = MINIMAL.replace("0.1.0", "v1");
+        assert!(toml::from_str::<Manifest>(&texte).is_err());
+    }
+}

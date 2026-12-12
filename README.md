@@ -1,0 +1,46 @@
+# Autolithe
+
+**Le monolithe qui se construit lui-même.**
+
+Autolithe est un système où tout est une **brique** : une fonction, un agent IA, un
+serveur, une forge, le noyau lui-même. Chaque brique a la même forme, rigide, et un
+contenu libre. Une IA au centre fabrique les briques dont elle a besoin ; le noyau
+les vérifie, les isole et les branche.
+
+## Les quatre idées
+
+1. **La brique** — un dossier avec un `brique.toml` : identité, contrat, topics,
+   droits, étapes. Voir [la spécification](docs/spec/brique.md).
+2. **Les tuyaux** — les sorties d'une brique branchées sur les entrées d'une autre.
+   Les contrats sont des interfaces [WIT](https://component-model.bytecodealliance.org/design/wit.html) :
+   un tuyau n'est accepté que si les types correspondent.
+3. **Les topics** — un bus d'événements (`test.echoue`, `infra.derive.detectee`) :
+   une brique publie, les briques abonnées se réveillent.
+4. **La boucle conformité → propreté → vérification** — `al verifier` contrôle la
+   forme (noyau), puis lance la propreté et les tests déclarés par la brique.
+   Rien n'entre dans le système sans passer la boucle.
+
+La règle d'or est dans la [Constitution](CONSTITUTION.md).
+
+## Démarrer
+
+```sh
+cargo build
+./target/debug/al verifier .          # le dépôt se vérifie lui-même
+./target/debug/al nouveau ma-brique   # crée briques/ma-brique, déjà conforme
+./target/debug/al schema              # schéma JSON de brique.toml
+```
+
+## Feuille de route
+
+- [x] **Étape 0** — spécification `brique.toml`, `al verifier`, `al nouveau`, CI auto-vérifiée.
+- [ ] **Étape 1** — `al run` : exécuter une brique WebAssembly (wasmtime) avec entrée/sortie
+      typées et capacités accordées ; journal d'événements.
+- [ ] **Étape 2** — serveur MCP + boucle du forgeur : l'IA fabrique une brique dont elle a besoin.
+- [ ] **Étape 3** — secrets par référence, capacité réseau.
+- [ ] **Étape 4** — briques externes (stockage, forge) : Autolithe s'héberge lui-même,
+      GitHub devient un miroir.
+
+## Licence
+
+AGPL-3.0-or-later.

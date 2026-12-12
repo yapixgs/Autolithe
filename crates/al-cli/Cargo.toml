@@ -1,0 +1,26 @@
+[package]
+name = "al-cli"
+description = "La ligne de commande `al` d'Autolithe."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "al"
+path = "src/main.rs"
+
+[dependencies]
+al-core.workspace = true
+al-verifier.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+schemars.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

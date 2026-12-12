@@ -1,0 +1,18 @@
+name: verifier
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --workspace
+      # Le dépôt se vérifie avec son propre vérificateur.
+      - run: ./target/debug/al verifier .
