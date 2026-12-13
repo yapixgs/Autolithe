@@ -75,6 +75,18 @@ enum Commande {
         #[arg(long)]
         modeles: Option<PathBuf>,
     },
+    /// Sert le pupitre web : graphe des briques, détail, journal en direct, intentions.
+    Pupitre {
+        /// Brique racine.
+        #[arg(long, default_value = ".")]
+        racine: PathBuf,
+        /// Adresse d'écoute. Par défaut, seulement la machine locale (tunnel SSH).
+        #[arg(long, default_value = "127.0.0.1:7878")]
+        adresse: std::net::SocketAddr,
+        /// Profils des modèles et agents (par défaut : `<racine>/modeles.toml` s'il existe).
+        #[arg(long)]
+        modeles: Option<PathBuf>,
+    },
     /// Affiche le schéma JSON de `brique.toml`.
     Schema,
     /// Sert l'atelier en MCP sur stdio : l'IA utilise les briques comme outils.
@@ -94,15 +106,15 @@ enum Commande {
 }
 
 fn demander(cli: &Cli, intention: &str, racine: &Path, modeles: &Path) -> anyhow::Result<ExitCode> {
-    let profils = al_harnais::Profils::charger(modeles).map_err(|e| anyhow!(e))?;
+    let mut profils = al_harnais::Profils::charger(modeles).map_err(|e| anyhow!(e))?;
     let atelier = al_atelier::Atelier::new(
         racine.to_path_buf(),
         journal::ouvrir(&cli.journal)?,
         isolation(&cli.moteur, cli.sans_isolation),
     );
     let agents = profils.agents.clone();
-    let bilan = al_harnais::demander(&atelier, &mut FabriqueProfils(profils), &agents, intention)
-        .map_err(|e| anyhow!(e))?;
+    let bilan =
+        al_harnais::demander(&atelier, &mut profils, &agents, intention).map_err(|e| anyhow!(e))?;
     println!("{}", serde_json::to_string_pretty(&bilan)?);
     Ok(if bilan["reussie"] == true {
         ExitCode::SUCCESS
@@ -111,13 +123,42 @@ fn demander(cli: &Cli, intention: &str, racine: &Path, modeles: &Path) -> anyhow
     })
 }
 
-/// Les modèles des agents, d'après `modeles.toml`.
-struct FabriqueProfils(al_harnais::Profils);
-
-impl al_harnais::Fabrique for FabriqueProfils {
-    fn modele(&mut self, agent: &al_harnais::Agent) -> Result<Box<dyn al_harnais::Modele>, String> {
-        Ok(Box::new(self.0.client(&agent.harnais().modele)?))
+fn run(cli: &Cli, brique: &Path, fonction: &str, entree: &str) -> anyhow::Result<ExitCode> {
+    let entree: serde_json::Value =
+        serde_json::from_str(entree).context("l'entrée n'est pas du JSON")?;
+    let manifeste = al_core::Manifest::charger(brique)?;
+    let journal = journal::ouvrir(&cli.journal)?;
+    match al_atelier::executer_et_publier(&journal, brique, &manifeste, fonction, &entree) {
+        Ok(sortie) => {
+            println!("{}", serde_json::to_string_pretty(&sortie)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(e) => {
+            eprintln!("❌ {e}");
+            Ok(ExitCode::FAILURE)
+        }
     }
+}
+
+fn pupitre(
+    cli: &Cli,
+    racine: &Path,
+    adresse: std::net::SocketAddr,
+    modeles: Option<&Path>,
+) -> anyhow::Result<ExitCode> {
+    let modeles = modeles
+        .map(Path::to_path_buf)
+        .or_else(|| Some(racine.join("modeles.toml")).filter(|m| m.is_file()));
+    let config = al_web::Config {
+        racine: racine.to_path_buf(),
+        journal: cli.journal.clone(),
+        isolation: isolation(&cli.moteur, cli.sans_isolation),
+        modeles,
+    };
+    journal::ouvrir(&cli.journal)?;
+    println!("pupitre : http://{adresse}");
+    tokio::runtime::Runtime::new()?.block_on(al_web::servir(config, adresse))?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn isolation(moteur: &str, sans: bool) -> al_verifier::Isolation {
@@ -170,22 +211,7 @@ fn main() -> anyhow::Result<ExitCode> {
             brique,
             fonction,
             entree,
-        } => {
-            let entree: serde_json::Value =
-                serde_json::from_str(entree).context("l'entrée n'est pas du JSON")?;
-            let manifeste = al_core::Manifest::charger(brique)?;
-            let journal = journal::ouvrir(&cli.journal)?;
-            match al_atelier::executer_et_publier(&journal, brique, &manifeste, fonction, &entree) {
-                Ok(sortie) => {
-                    println!("{}", serde_json::to_string_pretty(&sortie)?);
-                    Ok(ExitCode::SUCCESS)
-                }
-                Err(e) => {
-                    eprintln!("❌ {e}");
-                    Ok(ExitCode::FAILURE)
-                }
-            }
-        }
+        } => run(&cli, brique, fonction, entree),
         Commande::Journal { topic, limite } => {
             let motif = topic.as_deref().map(Topic::motif).transpose()?;
             for e in journal::ouvrir(&cli.journal)?.lire(motif.as_ref(), *limite)? {
@@ -217,6 +243,11 @@ fn main() -> anyhow::Result<ExitCode> {
             al_atelier::mcp::servir(&atelier, std::io::stdin().lock(), std::io::stdout().lock())?;
             Ok(ExitCode::SUCCESS)
         }
+        Commande::Pupitre {
+            racine,
+            adresse,
+            modeles,
+        } => pupitre(&cli, racine, *adresse, modeles.as_deref()),
         Commande::Schema => {
             let schema = schemars::schema_for!(al_core::Manifest);
             println!("{}", serde_json::to_string_pretty(&schema)?);

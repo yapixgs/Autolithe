@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Autolithe — pupitre</title>
+  <link rel="stylesheet" href="/pupitre.css">
+</head>
+<body>
+  <header>
+    <div class="marque"><span class="logo">◆</span> Autolithe <small>pupitre</small></div>
+    <nav id="fil"></nav>
+    <div class="legende">
+      <span class="g noyau">noyau</span><span class="g outil">outil</span><span class="g agent">agent</span>
+      <span class="g service">service</span><span class="g infra">infra</span>
+      <span class="l contient">contient</span><span class="l topic">topic</span>
+    </div>
+  </header>
+  <main>
+    <section id="carte">
+      <svg id="graphe" role="img" aria-label="Graphe des briques"></svg>
+      <div class="aide">molette : zoom · glisser : déplacer · clic : ouvrir une brique</div>
+    </section>
+    <aside id="detail">
+      <div class="vide">
+        <h2>Le système</h2>
+        <p>Chaque cercle est une <b>brique</b>. Les traits pleins relient une brique à ses
+        sous-briques ; les flèches pointillées sont des <b>topics</b> : une brique publie,
+        une autre écoute.</p>
+        <p>Ouvre une brique pour voir son contrat, ses fonctions (les <b>tuyaux</b>), ses
+        droits, ses fichiers, et lancer la boucle <b>conformité → propreté → vérification</b>.</p>
+      </div>
+    </aside>
+  </main>
+  <footer>
+    <form id="intention">
+      <input id="texte-intention" placeholder="Une intention pour les agents : « Je veux une brique qui… »" autocomplete="off">
+      <button type="submit">Confier aux agents</button>
+      <span id="etat-intention"></span>
+    </form>
+    <div class="journal-tete">
+      <h3>Journal</h3>
+      <label><input type="checkbox" id="filtre-brique"> seulement la brique ouverte</label>
+    </div>
+    <ol id="journal"></ol>
+  </footer>
+  <script type="module" src="/pupitre.js"></script>
+</body>
+</html>

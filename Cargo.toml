@@ -17,7 +17,9 @@ al-harnais = { path = "crates/al-harnais" }
 al-verifier = { path = "crates/al-verifier" }
 al-runtime = { path = "crates/al-runtime" }
 al-store = { path = "crates/al-store" }
+al-web = { path = "crates/al-web" }
 anyhow = "1"
+axum = "0.8"
 clap = { version = "4", features = ["derive"] }
 jsonschema = { version = "0.66", default-features = false }
 regex = "1"
@@ -28,6 +30,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
 toml = "1"
 ureq = { version = "3", features = ["json"] }
 wasmtime = { version = "51", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation"] }
