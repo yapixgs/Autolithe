@@ -149,3 +149,5 @@ input[type=checkbox] { accent-color: var(--ambre); }
   main { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .legende, .etat #compteurs, .etat .sep { display: none; }
 }
+.ouvrir { display: inline-block; margin-left: .6rem; padding: .4rem .9rem; border: 1px solid var(--ambre); color: var(--ambre-vif); text-decoration: none; font-size: 11px; letter-spacing: .25em; text-shadow: var(--halo); }
+.ouvrir:hover { background: var(--ambre); color: #120700; text-shadow: none; }

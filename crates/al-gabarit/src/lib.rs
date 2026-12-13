@@ -80,7 +80,7 @@ pub struct Gabarit {
 }
 
 /// Les jeux de règles de structure connus du noyau.
-const STRUCTURES: &[&str] = &["rust-outil"];
+const STRUCTURES: &[&str] = &["rust-outil", "rust-web"];
 
 impl Gabarit {
     /// Charge le gabarit `nom` du dossier `gabarits`.
@@ -209,6 +209,7 @@ impl Gabarit {
                 Mode::Manifeste => ecarts.extend(self.verifier_manifeste(manifeste, attendu)),
                 Mode::Structure => ecarts.extend(match self.structure.as_str() {
                     "rust-outil" => rust::verifier_outil(&contenu, nom, chemin),
+                    "rust-web" => rust::verifier_web(&contenu, nom, chemin),
                     autre => unreachable!("structure `{autre}` refusée au chargement"),
                 }),
             }
@@ -379,6 +380,22 @@ mod tests {
     }
 
     #[test]
+    fn une_brique_web_rendue_est_conforme() {
+        let g = Gabarit::charger(&gabarits(), "web-rust").unwrap();
+        let d = tempfile::tempdir().unwrap();
+        for (chemin, contenu) in g.rendre("vitrine").unwrap() {
+            let f = d.path().join(&chemin);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, contenu).unwrap();
+        }
+        assert_eq!(codes(d.path(), &g), Vec::<&str>::new());
+        assert_eq!(
+            Manifest::charger(d.path()).unwrap().brique.genre,
+            Genre::Web
+        );
+    }
+
+    #[test]
     fn fichiers_en_trop_manquants_ou_modifies() {
         let (d, g) = brique("essai");
         std::fs::write(d.path().join("notes.txt"), "x").unwrap();
@@ -451,7 +468,7 @@ mod tests {
                 .iter()
                 .map(|g| g.nom.as_str())
                 .collect::<Vec<_>>(),
-            ["outil-rust"]
+            ["outil-rust", "web-rust"]
         );
     }
 

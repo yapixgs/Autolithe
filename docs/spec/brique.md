@@ -20,7 +20,7 @@ Toutes les sections sont obligatoires ; `[contrat]` est facultatif pour les genr
 [brique]
 nom = "resume-texte"        # kebab-case, unique
 version = "1.2.0"           # SemVer ; contrat cassé => version majeure
-genre = "outil"             # noyau | outil | agent | service | traduction | infra
+genre = "outil"             # noyau | outil | web | agent | service | traduction | infra
 gabarit = "outil-rust"      # la forme imposée (obligatoire pour un outil) : voir ../gabarits.md
 description = "Résume un texte en trois phrases."
 

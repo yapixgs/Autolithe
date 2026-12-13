@@ -84,7 +84,8 @@ pub(crate) fn controler(
     }
 
     match (&manifeste.contrat, identite.genre) {
-        (None, Genre::Noyau | Genre::Agent) => {}
+        // Une brique web suit le contrat standard `wasi:http/proxy`.
+        (None, Genre::Noyau | Genre::Agent | Genre::Web) => {}
         (None, genre) => problemes.push(probleme(
             "C007",
             format!("une brique de genre `{genre}` doit déclarer un [contrat] WIT"),
@@ -146,7 +147,7 @@ pub(crate) fn controler(
 }
 
 /// Genres dont la forme est fixée par un gabarit.
-const GENRES_A_GABARIT: &[Genre] = &[Genre::Outil];
+const GENRES_A_GABARIT: &[Genre] = &[Genre::Outil, Genre::Web];
 
 /// La forme de la brique : son gabarit, s'il en faut un, et le respect de ce
 /// gabarit (fichiers, parties imposées du manifeste, structure du code).

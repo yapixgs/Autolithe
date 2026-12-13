@@ -44,7 +44,7 @@ impl Section {
             Section::Types => "types",
             Section::Brique => "struct Brique;",
             Section::Implementation => "impl Guest for Brique",
-            Section::Export => "export!(Brique);",
+            Section::Export => "export!(Brique)",
             Section::Logique => "logique (fonctions)",
             Section::Tests => "tests",
         }
@@ -105,7 +105,40 @@ const TAILLE_MAX: usize = 256 * 1024;
 /// Profondeur maximale de l'arbre syntaxique.
 const PROFONDEUR_MAX: usize = 256;
 
+/// Ce qui distingue les jeux de règles Rust.
+#[derive(Clone, Copy)]
+struct Regles {
+    /// Le contrat est un `wit_bindgen::generate!` propre à la brique (outil) ;
+    /// sinon, la brique suit un monde standard (web : `wasi:http/proxy`).
+    contrat: bool,
+    /// La macro d'export attendue.
+    export: &'static str,
+    /// Modules interdits en plus des modules système communs.
+    modules_interdits: &'static [&'static str],
+}
+
+const OUTIL: Regles = Regles {
+    contrat: true,
+    export: "export",
+    modules_interdits: &[],
+};
+
+/// Une brique web ne parle qu'HTTP entrant : ni fichiers, ni sockets, ni
+/// requêtes sortantes, ni environnement, même par les liaisons `wasi`.
+const WEB: Regles = Regles {
+    contrat: false,
+    export: "wasi::http::proxy::export",
+    modules_interdits: &[
+        "filesystem",
+        "sockets",
+        "outgoing_handler",
+        "environment",
+        "exit",
+    ],
+};
+
 struct Lecture<'a> {
+    regles: Regles,
     source: &'a str,
     fichier: &'a str,
     ecarts: Vec<Ecart>,
@@ -128,6 +161,17 @@ impl Lecture<'_> {
 
 /// Vérifie `src/lib.rs` d'une brique outil nommée `nom`.
 pub(crate) fn verifier_outil(source: &str, nom: &str, fichier: &str) -> Vec<Ecart> {
+    verifier(OUTIL, source, nom, fichier)
+}
+
+/// Vérifie `src/lib.rs` d'une brique web nommée `nom` : même ordre que l'outil,
+/// sans contrat propre (le monde est `wasi:http/proxy`), export par
+/// `wasi::http::proxy::export!(Brique);`.
+pub(crate) fn verifier_web(source: &str, nom: &str, fichier: &str) -> Vec<Ecart> {
+    verifier(WEB, source, nom, fichier)
+}
+
+fn verifier(regles: Regles, source: &str, nom: &str, fichier: &str) -> Vec<Ecart> {
     if source.len() > TAILLE_MAX {
         return vec![ecart(
             "F010",
@@ -141,6 +185,7 @@ pub(crate) fn verifier_outil(source: &str, nom: &str, fichier: &str) -> Vec<Ecar
     let arbre = parseur.parse(source, None).expect("analyse sans délai");
     let racine = arbre.root_node();
     let mut l = Lecture {
+        regles,
         source,
         fichier,
         ecarts: Vec::new(),
@@ -231,7 +276,9 @@ fn interdits(l: &mut Lecture, racine: Node) {
         let precedent = i.checked_sub(1).map(|j| textes[j].as_str());
         let quoi = if MOTS_INTERDITS.contains(&t) {
             Some(format!("`{t}`"))
-        } else if precedent == Some("::") && MODULES_INTERDITS.contains(&t) {
+        } else if precedent == Some("::")
+            && (MODULES_INTERDITS.contains(&t) || l.regles.modules_interdits.contains(&t))
+        {
             Some(format!("accès au système `…::{t}`"))
         } else if suivant == Some("!") && MACROS_INTERDITES.contains(&t) {
             Some(format!("macro `{t}!`"))
@@ -278,7 +325,9 @@ fn alias_de_racine(l: &Lecture, n: Node) -> Option<String> {
         .map(|j| l.texte(*j).trim_start_matches("r#").to_owned())
         .collect();
     // Dans un `use`, un module du système est interdit où qu'il soit : `std::{fs, …}`.
-    if let Some(m) = t.iter().find(|x| MODULES_INTERDITS.contains(&x.as_str())) {
+    if let Some(m) = t.iter().find(|x| {
+        MODULES_INTERDITS.contains(&x.as_str()) || l.regles.modules_interdits.contains(&x.as_str())
+    }) {
         return Some(format!("import du module système `{m}`"));
     }
     let racine = t
@@ -333,6 +382,14 @@ fn classer_macro(l: &mut Lecture, n: Node, nom: &str) -> Option<Section> {
             .map_or(String::new(), |x| sans_espaces(l.texte(x)));
         (nom_macro, arguments)
     }) {
+        Some((m, _)) if m == "wit_bindgen::generate" && !l.regles.contrat => {
+            l.signaler(
+                "F013",
+                n,
+                "cette brique suit un monde standard : pas de `wit_bindgen::generate!`",
+            );
+            None
+        }
         Some((m, args)) if m == "wit_bindgen::generate" => {
             let attendu = format!("({{world:\"{nom}\",path:\"wit\"}})");
             if args != attendu {
@@ -340,9 +397,13 @@ fn classer_macro(l: &mut Lecture, n: Node, nom: &str) -> Option<Section> {
             }
             Some(Section::Contrat)
         }
-        Some((m, args)) if m == "export" => {
+        Some((m, args)) if m == l.regles.export => {
             if args != "(Brique)" {
-                l.signaler("F013", n, "l'export s'écrit `export!(Brique);`");
+                l.signaler(
+                    "F013",
+                    n,
+                    format!("l'export s'écrit `{}!(Brique);`", l.regles.export),
+                );
             }
             Some(Section::Export)
         }
@@ -494,7 +555,11 @@ fn sections(l: &mut Lecture, racine: Node, nom: &str) {
             "le fichier commence par `//!` : une phrase qui dit ce que fait la brique",
         );
     }
-    for unique in UNIQUES {
+    let avec_contrat = l.regles.contrat;
+    for unique in UNIQUES
+        .iter()
+        .filter(|u| avec_contrat || **u != Section::Contrat)
+    {
         match vues.iter().filter(|v| *v == unique).count() {
             1 => {}
             0 => l.signaler("F012", racine, format!("« {} » manque", unique.nom())),
@@ -855,6 +920,53 @@ mod tests {
             &format!("    let _ = {profond};\n    Ok(s)\n"),
         );
         assert_eq!(codes(&code), ["F010"]);
+    }
+
+    fn modele_web() -> String {
+        std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../gabarits/web-rust/modele/src/lib.rs"
+        ))
+        .unwrap()
+        .replace("{nom}", "site")
+    }
+
+    fn codes_web(source: &str) -> Vec<&'static str> {
+        verifier_web(source, "site", "src/lib.rs")
+            .into_iter()
+            .map(|e| e.code)
+            .collect()
+    }
+
+    #[test]
+    fn le_modele_web_passe_et_les_regles_web_s_appliquent() {
+        let bon = modele_web();
+        assert_eq!(verifier_web(&bon, "site", "src/lib.rs"), vec![]);
+        // Pas de contrat propre : le monde est wasi:http/proxy.
+        let avec_contrat = bon.replace(
+            "use wasi::http::types",
+            "wit_bindgen::generate!({ world: \"site\", path: \"wit\" });\n\nuse wasi::http::types",
+        );
+        assert!(codes_web(&avec_contrat).contains(&"F013"));
+        // L'export web est imposé.
+        assert!(
+            codes_web(&bon.replace("wasi::http::proxy::export!(Brique);", "export!(Brique);"))
+                .contains(&"F014")
+        );
+        // Ni fichiers, ni sockets, ni requêtes sortantes, même par les liaisons wasi.
+        for interdit in [
+            "wasi::filesystem::preopens::get_directories()",
+            "wasi::sockets::instance_network::instance_network()",
+            "wasi::http::outgoing_handler::handle",
+        ] {
+            let code = bon.replace(
+                "    let chemin = ",
+                &format!("    let _ = {interdit};\n    let chemin = "),
+            );
+            assert!(codes_web(&code).contains(&"F014"), "{interdit}");
+        }
+        // Les règles d'un outil refusent un code web (et inversement).
+        assert_ne!(codes(&bon.replace("{nom}", "salut")), Vec::<&str>::new());
     }
 
     #[test]

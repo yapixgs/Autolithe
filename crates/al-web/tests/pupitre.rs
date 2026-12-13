@@ -55,7 +55,16 @@ fn api_du_pupitre() {
         .iter()
         .map(|b| b["nom"].as_str().unwrap())
         .collect();
-    assert_eq!(noms, ["autolithe", "architecte", "bonjour", "developpeur"]);
+    assert_eq!(
+        noms,
+        [
+            "autolithe",
+            "accueil",
+            "architecte",
+            "bonjour",
+            "developpeur"
+        ]
+    );
     assert!(systeme["liens"].as_array().unwrap().contains(
         &json!({"de": "autolithe", "vers": "developpeur", "sorte": "topic", "topic": "tache.assignee"})
     ));
@@ -102,6 +111,9 @@ fn api_du_pupitre() {
             .unwrap()
             .starts_with("text/html")
     );
+
+    // Une brique qui n'est pas web ne se sert pas en HTTP.
+    assert_eq!(get(&format!("{base}/b/bonjour/")).0, 404);
 
     let (code, evenements) = get(&format!("{base}/api/journal?apres=0"));
     assert_eq!(code, 200);

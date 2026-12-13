@@ -10,6 +10,7 @@
 //!   l'appel, la sortie est convertie en JSON.
 
 mod valeurs;
+pub mod web;
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc;
@@ -175,14 +176,14 @@ pub fn signatures(dossier: &Path, manifeste: &Manifest) -> Result<Vec<Signature>
 }
 
 #[derive(Clone, Copy)]
-struct Quotas {
-    octets: usize,
-    carburant: u64,
+pub(crate) struct Quotas {
+    pub(crate) octets: usize,
+    pub(crate) carburant: u64,
 }
 
 /// Résout `relatif` dans la brique et refuse tout ce qui en sort, y compris par
 /// un lien symbolique.
-fn confiner(racine: &Path, relatif: &Path) -> Result<PathBuf, ExecutionError> {
+pub(crate) fn confiner(racine: &Path, relatif: &Path) -> Result<PathBuf, ExecutionError> {
     let sort = || ExecutionError::Droit(format!("`{}` sort de la brique", relatif.display()));
     if relatif.is_absolute() || relatif.components().any(|c| c == Component::ParentDir) {
         return Err(sort());
@@ -261,7 +262,7 @@ fn appeler(
 
 /// Plafonds du bac à sable : la mémoire est comptée **au total** sur toutes les
 /// mémoires linéaires, et les tables sont bornées.
-struct Limites {
+pub(crate) struct Limites {
     octets_max: usize,
     octets_utilises: usize,
 }
@@ -272,7 +273,7 @@ const ELEMENTS_DE_TABLE_MAX: usize = 100_000;
 const OBJETS_MAX: usize = 100;
 
 impl Limites {
-    fn new(octets_max: usize) -> Self {
+    pub(crate) fn new(octets_max: usize) -> Self {
         Self {
             octets_max,
             octets_utilises: 0,

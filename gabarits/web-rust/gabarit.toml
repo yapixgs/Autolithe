@@ -1,0 +1,16 @@
+# Gabarit « web-rust » : une page, une route ou une API en Rust, compilée en
+# composant WebAssembly qui implémente le monde standard `wasi:http/proxy`.
+# Le gabarit fait partie du noyau : il ne change que par une PR humaine.
+nom = "web-rust"
+version = "1.0.0"
+genre = "web"
+description = "Une page, une route ou une API en Rust : un composant wasi:http/proxy, sans aucune requête sortante."
+structure = "rust-web"
+
+[fichiers]
+"brique.toml" = "manifeste"
+"Cargo.toml" = "fixe"
+"Cargo.lock" = "fixe"
+".gitignore" = "fixe"
+"README.md" = "libre"
+"src/lib.rs" = "structure"

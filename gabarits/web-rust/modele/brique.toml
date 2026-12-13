@@ -1,0 +1,33 @@
+[brique]
+nom = "{nom}"
+version = "0.1.0"
+genre = "web"
+gabarit = "web-rust"
+description = "À écrire : une phrase qui dit ce que sert la brique."
+
+[execution]
+composant = "target/wasm32-wasip2/release/{crate}.wasm"
+memoire_mio = 32
+carburant_millions = 200
+duree_max_s = 10
+
+[topics]
+publie = []
+ecoute = []
+
+[droits]
+fichiers = []
+reseau = []
+secrets = []
+
+[etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = [["cargo", "fetch", "--locked"]]
+proprete = [
+  ["cargo", "fmt", "--check"],
+  ["cargo", "clippy", "--offline", "--all-targets", "--", "-D", "warnings"],
+]
+verification = [
+  ["cargo", "test", "--offline"],
+  ["cargo", "build", "--offline", "--release", "--target", "wasm32-wasip2"],
+]
