@@ -178,6 +178,8 @@ pub fn vue_systeme(atelier: &Atelier) -> Value {
                 "genre": m.brique.genre.to_string(),
                 "description": m.brique.description,
                 "racine": Some(nom) == racine.as_ref(),
+                // Niveau 0 : le noyau et ce qu'il embarque (ses agents) ; le reste est au moins niveau 1.
+                "niveau": u8::from(!matches!(m.brique.genre, Genre::Noyau | Genre::Agent)),
                 "executable": m.execution.is_some(),
                 "role": m.harnais.as_ref().map(|h| h.role.clone()),
                 "topics": {"publie": m.topics.publie, "ecoute": m.topics.ecoute},

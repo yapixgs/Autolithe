@@ -27,6 +27,28 @@
     ];
   };
   security.sudo.wheelNeedsPassword = false;
+  # Les conteneurs d'étapes (podman sans root) tournent même sans session ouverte.
+  users.users.autolithe.linger = true;
+
+  # Le pupitre, brique de niveau 0 : servi sur le port 7878 de la VM, que l'hôte
+  # relaie au cluster (derrière la connexion unique). Le binaire `al` est installé
+  # dans le profil /nix/var/nix/profiles/autolithe.
+  systemd.services.autolithe-pupitre = {
+    description = "Autolithe — pupitre (niveau 0)";
+    wantedBy = [ "multi-user.target" ];
+    wants = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+    path = [ "/run/wrappers" pkgs.podman pkgs.git ];
+    environment.XDG_RUNTIME_DIR = "/run/user/1000";
+    serviceConfig = {
+      User = "autolithe";
+      WorkingDirectory = "/home/autolithe/autolithe";
+      ExecStart = "/nix/var/nix/profiles/autolithe/bin/al --journal /home/autolithe/.autolithe/journal.sqlite3 pupitre --racine /home/autolithe/autolithe --adresse 0.0.0.0:7878";
+      Restart = "always";
+      RestartSec = 5;
+    };
+  };
+  networking.firewall.allowedTCPPorts = [ 7878 ];
 
   nix.settings = {
     experimental-features = [ "nix-command" "flakes" ];

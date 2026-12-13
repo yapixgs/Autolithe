@@ -30,7 +30,9 @@ async function api(chemin, options = {}) {
   return v;
 }
 
-const couleur = (genre) => getComputedStyle(document.documentElement).getPropertyValue(`--${genre}`).trim() || "#888";
+const css = (nom) => getComputedStyle(document.documentElement).getPropertyValue(`--${nom}`).trim();
+/// Le cœur d'un nœud : vif pour le niveau 0, pâle pour un agent, sombre pour le niveau 1.
+const coeur = (b) => b.genre === "agent" ? css("ambre-pale") : b.niveau === 0 ? css("ambre-vif") : "#1a0c04";
 
 let systeme = { briques: [], liens: [] };
 let choisie = null;
@@ -74,9 +76,14 @@ function dessiner() {
   if (!vue && systeme.briques.length) cadrer(pos);
   if (vue) g.setAttribute("viewBox", `${vue.x} ${vue.y} ${vue.l} ${vue.h}`);
   const defs = svg("defs");
-  const fleche = svg("marker", { id: "fleche", viewBox: "0 0 10 10", refX: 22, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
-  fleche.append(svg("path", { d: "M0,0 L10,5 L0,10 z", fill: "#8a94a6" }));
-  defs.append(fleche);
+  const fleche = svg("marker", { id: "fleche", viewBox: "0 0 10 10", refX: 24, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
+  fleche.append(svg("path", { d: "M0,0 L10,5 L0,10 z", fill: css("ambre") }));
+  const halo = svg("filter", { id: "halo", x: "-50%", y: "-50%", width: "200%", height: "200%" });
+  halo.append(svg("feGaussianBlur", { stdDeviation: 4, result: "flou" }));
+  const fusion = svg("feMerge");
+  fusion.append(svg("feMergeNode", { in: "flou" }), svg("feMergeNode", { in: "SourceGraphic" }));
+  halo.append(fusion);
+  defs.append(fleche, halo);
   g.append(defs);
 
   // Les topics d'une même paire de briques sont regroupés en une flèche.
@@ -107,11 +114,13 @@ function dessiner() {
   for (const b of systeme.briques) {
     const p = pos[b.nom];
     const n = svg("g", { class: `noeud${choisie === b.nom ? " choisi" : ""}`, transform: `translate(${p.x},${p.y})` });
-    n.append(svg("circle", { r: b.racine ? 34 : 24, fill: couleur(b.genre) }));
-    const t = svg("text", { y: b.racine ? 52 : 40 });
+    const r = b.racine ? 30 : 20;
+    n.append(svg("circle", { class: "anneau", r: r + 7 }));
+    n.append(svg("circle", { class: "coeur", r, fill: coeur(b), stroke: css("ambre"), filter: b.niveau === 0 ? "url(#halo)" : "" }));
+    const t = svg("text", { y: b.racine ? 56 : 44 });
     t.textContent = b.nom;
-    const s = svg("text", { class: "sous", y: b.racine ? 66 : 54 });
-    s.textContent = b.role ? b.role.split(":")[0] : `${b.genre} ${b.version}`;
+    const s = svg("text", { class: "sous", y: b.racine ? 70 : 58 });
+    s.textContent = `N${b.niveau} · ${b.role ? b.role.split(":")[0].trim() : b.genre}`;
     const titre = svg("title");
     titre.textContent = b.description;
     n.append(t, s, titre);
@@ -181,7 +190,7 @@ async function ouvrir(nom) {
   history.replaceState(null, "", `#${encodeURIComponent(nom)}`);
   dessiner();
   $("#fil").replaceChildren(el("a", { onclick: () => { choisie = null; dessiner(); vider(); } }, "système"), " / ", nom);
-  const panneau = $("#detail");
+  const panneau = $("#contenu-detail");
   panneau.replaceChildren(el("p", { class: "vide" }, "Chargement…"));
   let d;
   try { d = await api(`/api/briques/${encodeURIComponent(nom)}`); } catch (e) { panneau.replaceChildren(el("pre", {}, e.message)); return; }
@@ -219,7 +228,11 @@ async function ouvrir(nom) {
   const puces = (liste) => liste.length ? liste.map((x) => el("span", { class: "puce" }, x)) : el("span", { class: "puce" }, "aucun");
   panneau.replaceChildren(...[
     el("h2", {}, m.brique.nom),
-    el("div", {}, el("span", { class: "badge", style: `border-color:${couleur(m.brique.genre)};color:${couleur(m.brique.genre)}` }, m.brique.genre), el("span", { class: "badge" }, `v${m.brique.version}`)),
+    el("div", {},
+      el("span", { class: `badge${niveauDe(nom) === 0 ? " n0" : ""}` }, `niveau ${niveauDe(nom)}`),
+      el("span", { class: "badge" }, m.brique.genre),
+      m.brique.gabarit ? el("span", { class: "badge" }, m.brique.gabarit) : null,
+      el("span", { class: "badge" }, `v${m.brique.version}`)),
     el("p", {}, m.brique.description),
     boutonVerif, resultatVerif,
     m.harnais ? [el("h4", {}, "Harnais"), el("p", {}, m.harnais.role), el("div", {}, puces(m.harnais.outils))] : null,
@@ -234,12 +247,30 @@ async function ouvrir(nom) {
   rafraichirJournal(true);
 }
 
+const niveauDe = (nom) => systeme.briques.find((b) => b.nom === nom)?.niveau ?? 1;
+
 function vider() {
   history.replaceState(null, "", location.pathname);
   $("#fil").replaceChildren();
-  $("#detail").replaceChildren(el("div", { class: "vide" }, el("h2", {}, "Le système"), el("p", {}, `${systeme.briques.length} briques, ${systeme.liens.filter((l) => l.sorte === "topic").length} liens de topics.`)));
+  const n0 = systeme.briques.filter((b) => b.niveau === 0).length;
+  $("#contenu-detail").replaceChildren(el("div", { class: "vide" },
+    el("h2", {}, "Système"),
+    el("p", {}, "Chaque nœud est une ", el("b", {}, "brique"), ". Les traits pleins relient une brique à ses sous-briques ; les flux pointillés sont des ", el("b", {}, "topics"), " : une brique publie, une autre écoute."),
+    el("p", {}, el("b", {}, `${n0} briques de niveau 0`), " (le noyau et ce qu'il embarque) · ", el("b", {}, `${systeme.briques.length - n0} de niveau 1`), "."),
+    el("p", {}, "Ouvrez une brique pour inspecter son contrat (les ", el("b", {}, "tuyaux"), "), exécuter ses fonctions, lire ses fichiers et lancer la boucle ", el("b", {}, "conformité → propreté → vérification"), "."),
+  ));
   rafraichirJournal(true);
 }
+
+function etat() {
+  const recents = evenements.slice(-25);
+  const alerte = recents.some((e) => /echou|refus|abandon/.test(e.topic));
+  $("#voyant").classList.toggle("alerte", alerte);
+  $("#etat-texte").textContent = alerte ? "ÉTAT : ANOMALIE" : "ÉTAT : NOMINAL";
+  const topics = systeme.liens.filter((l) => l.sorte === "topic").length;
+  $("#compteurs").textContent = `${systeme.briques.length} BRIQUES · ${topics} TOPICS · ${dernier} ÉVÉNEMENTS`;
+}
+setInterval(() => { $("#horloge").textContent = `${new Date().toISOString().slice(11, 19)} UTC`; }, 1000);
 
 // ---------- Le journal (en direct) ----------
 
@@ -275,6 +306,7 @@ async function rafraichirJournal(seulementAffichage = false) {
     } catch { /* le noyau redémarre : on réessaie au prochain tour */ }
   }
   afficherJournal();
+  etat();
 }
 
 async function chargerSysteme() {
@@ -292,7 +324,7 @@ $("#intention").addEventListener("submit", async (e) => {
   etat.textContent = "envoi…";
   try {
     await api("/api/intentions", { method: "POST", body: { intention: champ.value } });
-    etat.textContent = "confiée aux agents : suivez le journal";
+    etat.textContent = "intention transmise aux agents — suivez le journal";
     champ.value = "";
   } catch (err) { etat.textContent = `refusée : ${err.message}`; }
 });
