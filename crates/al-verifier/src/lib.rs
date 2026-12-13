@@ -104,9 +104,10 @@ pub enum Isolation {
 pub fn verifier(chemin: &Path, options: &Options) -> Rapport {
     let (manifeste, conformite) = conformite::controler(chemin, options.gabarits.as_deref());
     let mut etapes = vec![rapport_etape(Etape::Conformite, conformite)];
-    // Les commandes d'une brique ne doivent pas réécrire ses manifestes (genre,
-    // droits, harnais) : ce serait contourner l'atelier et la Constitution.
-    let manifestes_avant = garde::Manifestes::photographier(chemin);
+    // Les commandes d'une brique ne modifient aucun de ses fichiers : ni ses
+    // manifestes (genre, droits, harnais), ni son code après la vérification
+    // de sa forme. Ce serait contourner l'atelier, le gabarit et la Constitution.
+    let fichiers_avant = garde::Fichiers::photographier(chemin);
 
     for etape in [Etape::Proprete, Etape::Verification] {
         let precedente_ok = etapes.iter().all(|e| e.statut == Statut::Reussie);
@@ -133,7 +134,7 @@ pub fn verifier(chemin: &Path, options: &Options) -> Rapport {
                 if problemes.is_empty() {
                     problemes = execution::lancer(chemin, m, commandes, &options.isolation, false);
                 }
-                problemes.extend(manifestes_avant.restaurer_si_modifies());
+                problemes.extend(fichiers_avant.restaurer_si_modifies());
                 rapport_etape(etape, problemes)
             }
             _ => RapportEtape {

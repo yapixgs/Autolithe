@@ -98,7 +98,7 @@ vérifiées récursivement. `--json` donne un rapport lisible par les agents.
 | C014 | outil sans `gabarit`, gabarit inconnu ou introuvable ; écarts au gabarit : codes F0xx, voir [les gabarits](../gabarits.md) |
 | E001 | une commande d'étape n'a pas pu démarrer |
 | E002 | une commande d'étape a échoué |
-| E003 | une commande d'étape a modifié ou créé un `brique.toml` (remis tel quel) |
+| E003 | une commande d'étape a modifié, créé ou supprimé un fichier de la brique hors `target/` (remis tel quel) |
 
 ## Exécution : `al run`
 

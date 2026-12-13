@@ -60,7 +60,19 @@ const UNIQUES: &[Section] = &[
     Section::Tests,
 ];
 
-const CHEMINS_INTERDITS: &[&str] = &["std::process", "std::net", "std::env", "std::fs", "std::os"];
+/// Modules du système : interdits après `::`, quel que soit le chemin
+/// (`std::fs`, `core::arch`, un alias `s::fs`…), y compris dans les macros.
+const MODULES_INTERDITS: &[&str] = &[
+    "fs",
+    "net",
+    "process",
+    "env",
+    "os",
+    "ffi",
+    "arch",
+    "intrinsics",
+];
+/// Macros interdites, n'importe où.
 const MACROS_INTERDITES: &[&str] = &[
     "include",
     "include_str",
@@ -69,15 +81,29 @@ const MACROS_INTERDITES: &[&str] = &[
     "option_env",
     "asm",
     "global_asm",
+    "naked_asm",
 ];
+/// Mots interdits, n'importe où.
+const MOTS_INTERDITS: &[&str] = &["unsafe", "extern"];
+/// Attributs interdits, y compris dans `cfg_attr`.
 const ATTRIBUTS_INTERDITS: &[&str] = &[
     "allow",
     "expect",
+    "warn",
+    "deny",
     "no_mangle",
     "export_name",
     "link",
+    "link_name",
+    "link_section",
+    "used",
+    "path",
     "unsafe",
 ];
+/// Taille maximale d'un fichier vérifié.
+const TAILLE_MAX: usize = 256 * 1024;
+/// Profondeur maximale de l'arbre syntaxique.
+const PROFONDEUR_MAX: usize = 256;
 
 struct Lecture<'a> {
     source: &'a str,
@@ -102,6 +128,12 @@ impl Lecture<'_> {
 
 /// Vérifie `src/lib.rs` d'une brique outil nommée `nom`.
 pub(crate) fn verifier_outil(source: &str, nom: &str, fichier: &str) -> Vec<Ecart> {
+    if source.len() > TAILLE_MAX {
+        return vec![ecart(
+            "F010",
+            format!("{fichier} : plus de {TAILLE_MAX} octets"),
+        )];
+    }
     let mut parseur = Parser::new();
     parseur
         .set_language(&tree_sitter_rust::LANGUAGE.into())
@@ -121,104 +153,149 @@ pub(crate) fn verifier_outil(source: &str, nom: &str, fichier: &str) -> Vec<Ecar
         );
         return l.ecarts;
     }
+    if let Some(profond) = trop_profond(racine) {
+        l.signaler(
+            "F010",
+            profond,
+            format!("code imbriqué sur plus de {PROFONDEUR_MAX} niveaux"),
+        );
+        return l.ecarts;
+    }
     interdits(&mut l, racine);
     sections(&mut l, racine, nom);
     l.ecarts
 }
 
-fn trouver_erreur(n: Node) -> Option<Node> {
-    if n.is_error() || n.is_missing() {
-        return Some(n);
-    }
-    let mut c = n.walk();
-    n.children(&mut c).find_map(trouver_erreur)
-}
-
-/// Les constructions interdites, n'importe où dans le fichier.
-fn interdits(l: &mut Lecture, n: Node) {
-    let interdit = match n.kind() {
-        "unsafe_block" => Some("bloc `unsafe`".to_owned()),
-        "function_modifiers" if l.texte(n).contains("unsafe") || l.texte(n).contains("extern") => {
-            Some(format!("modificateur `{}`", l.texte(n)))
+/// Tous les nœuds de l'arbre, en profondeur, sans récursion (un code très
+/// imbriqué ne doit pas faire déborder la pile du noyau).
+fn noeuds(racine: Node) -> Vec<(Node, usize)> {
+    let mut tous = Vec::new();
+    let mut c = racine.walk();
+    let mut profondeur = 0;
+    loop {
+        tous.push((c.node(), profondeur));
+        if c.goto_first_child() {
+            profondeur += 1;
+            continue;
         }
-        "foreign_mod_item" | "extern_crate_declaration" => Some("`extern`".to_owned()),
-        "macro_definition" => Some("définition de macro".to_owned()),
-        "inner_attribute_item" => Some(format!("attribut de module `{}`", l.texte(n))),
-        "attribute_item" => {
-            let texte = l.texte(n);
-            let nom = texte
-                .trim_start_matches("#[")
-                .split(['(', ']', '='])
-                .next()
-                .unwrap_or("")
-                .trim();
-            ATTRIBUTS_INTERDITS
-                .contains(&nom)
-                .then(|| format!("attribut `{texte}`"))
-        }
-        "scoped_identifier" | "scoped_use_list" | "use_declaration" => {
-            let texte = sans_espaces(l.texte(n));
-            chemins_utilises(
-                texte
-                    .trim_start_matches("use")
-                    .trim_start_matches("::")
-                    .trim_end_matches(';'),
-            )
-            .into_iter()
-            .find_map(|chemin| CHEMINS_INTERDITS.iter().find(|p| chemin.starts_with(*p)))
-            .map(|p| format!("accès au système `{p}`"))
-        }
-        "macro_invocation" => {
-            let nom = n.child_by_field_name("macro").map_or("", |m| l.texte(m));
-            let court = nom.rsplit("::").next().unwrap_or(nom);
-            MACROS_INTERDITES
-                .contains(&court)
-                .then(|| format!("macro `{nom}!`"))
-        }
-        _ => None,
-    };
-    if let Some(quoi) = interdit {
-        l.signaler("F014", n, format!("{quoi} interdit dans une brique"));
-        // Un `use` interdit n'est signalé qu'une fois, pas pour chacun de ses chemins.
-        if n.kind() == "use_declaration" || n.kind() == "scoped_identifier" {
-            return;
-        }
-    }
-    let mut c = n.walk();
-    for enfant in n.children(&mut c) {
-        interdits(l, enfant);
-    }
-}
-
-/// Les chemins qu'un `use` ou un chemin qualifié désigne, listes `{…}` dépliées :
-/// `std::{fs, fmt::Write}` donne `std::fs` et `std::fmt::Write`.
-fn chemins_utilises(texte: &str) -> Vec<String> {
-    let Some(ouvrante) = texte.find('{') else {
-        return vec![texte.to_owned()];
-    };
-    let prefixe = &texte[..ouvrante];
-    let interieur = texte[ouvrante + 1..]
-        .strip_suffix('}')
-        .unwrap_or(&texte[ouvrante + 1..]);
-    let mut morceaux = Vec::new();
-    let (mut profondeur, mut debut) = (0, 0);
-    for (i, c) in interieur.char_indices() {
-        match c {
-            '{' => profondeur += 1,
-            '}' => profondeur -= 1,
-            ',' if profondeur == 0 => {
-                morceaux.push(&interieur[debut..i]);
-                debut = i + 1;
+        loop {
+            if c.goto_next_sibling() {
+                break;
             }
-            _ => {}
+            if !c.goto_parent() {
+                return tous;
+            }
+            profondeur -= 1;
         }
     }
-    morceaux.push(&interieur[debut..]);
-    morceaux
+}
+
+fn trouver_erreur(racine: Node) -> Option<Node> {
+    noeuds(racine)
         .into_iter()
-        .filter(|m| !m.is_empty())
-        .flat_map(|m| chemins_utilises(&format!("{prefixe}{m}")))
+        .map(|(n, _)| n)
+        .find(|n| n.is_error() || n.is_missing())
+}
+
+fn trop_profond(racine: Node) -> Option<Node> {
+    noeuds(racine)
+        .into_iter()
+        .find(|(_, p)| *p > PROFONDEUR_MAX)
+        .map(|(n, _)| n)
+}
+
+/// Les feuilles de l'arbre (les jetons), sans les commentaires, dans l'ordre.
+/// Les arguments de macros sont des suites de jetons : on les voit aussi.
+fn jetons(racine: Node) -> Vec<Node> {
+    noeuds(racine)
+        .into_iter()
+        .map(|(n, _)| n)
+        .filter(|n| {
+            let dans_un_commentaire = n.kind().contains("comment")
+                || n.parent().is_some_and(|p| p.kind().contains("comment"));
+            n.child_count() == 0 && !dans_un_commentaire
+        })
         .collect()
+}
+
+/// Les constructions interdites, n'importe où dans le fichier, arguments de
+/// macros et modules de tests compris. Les règles portent sur les jetons, pas
+/// sur le texte : les commentaires, espaces, alias et `r#` n'y changent rien.
+fn interdits(l: &mut Lecture, racine: Node) {
+    let jetons = jetons(racine);
+    let texte = |n: &Node| l.texte(*n).trim_start_matches("r#").to_owned();
+    let textes: Vec<String> = jetons.iter().map(texte).collect();
+    for (i, n) in jetons.iter().enumerate() {
+        let t = textes[i].as_str();
+        let suivant = textes.get(i + 1).map(String::as_str);
+        let precedent = i.checked_sub(1).map(|j| textes[j].as_str());
+        let quoi = if MOTS_INTERDITS.contains(&t) {
+            Some(format!("`{t}`"))
+        } else if precedent == Some("::") && MODULES_INTERDITS.contains(&t) {
+            Some(format!("accès au système `…::{t}`"))
+        } else if suivant == Some("!") && MACROS_INTERDITES.contains(&t) {
+            Some(format!("macro `{t}!`"))
+        } else {
+            None
+        };
+        if let Some(quoi) = quoi {
+            l.signaler("F014", *n, format!("{quoi} interdit dans une brique"));
+        }
+    }
+    for (n, _) in noeuds(racine) {
+        let quoi = match n.kind() {
+            "macro_definition" => Some("définition de macro".to_owned()),
+            "inner_attribute_item" => Some("attribut de module `#![…]`".to_owned()),
+            "use_wildcard" if l.texte(n) != "super::*" => Some("import global `*`".to_owned()),
+            "attribute_item" => attribut_interdit(l, n),
+            "use_declaration" => alias_de_racine(l, n),
+            "mod_item" if !est_module_de_tests(l, n) => {
+                Some("module (seul `#[cfg(test)] mod tests` est permis)".to_owned())
+            }
+            _ => None,
+        };
+        if let Some(quoi) = quoi {
+            l.signaler("F014", n, format!("{quoi} interdit dans une brique"));
+        }
+    }
+}
+
+/// Un attribut interdit, même enveloppé dans `cfg_attr`.
+fn attribut_interdit(l: &Lecture, n: Node) -> Option<String> {
+    jetons(n)
+        .iter()
+        .map(|j| l.texte(*j).trim_start_matches("r#"))
+        .find(|t| ATTRIBUTS_INTERDITS.contains(t))
+        .map(|t| format!("attribut `{t}`"))
+}
+
+/// `use std;`, `use std as s;`, `use std::{self as s}` : une racine de la
+/// bibliothèque standard renommée ou importée telle quelle échapperait aux
+/// règles sur les chemins.
+fn alias_de_racine(l: &Lecture, n: Node) -> Option<String> {
+    let t: Vec<String> = jetons(n)
+        .iter()
+        .map(|j| l.texte(*j).trim_start_matches("r#").to_owned())
+        .collect();
+    // Dans un `use`, un module du système est interdit où qu'il soit : `std::{fs, …}`.
+    if let Some(m) = t.iter().find(|x| MODULES_INTERDITS.contains(&x.as_str())) {
+        return Some(format!("import du module système `{m}`"));
+    }
+    let racine = t
+        .iter()
+        .position(|x| x == "std" || x == "core" || x == "alloc")?;
+    let suite = t.get(racine + 1).map(String::as_str);
+    let renomme_self = t.windows(2).any(|w| w[0] == "self" && w[1] == "as");
+    (matches!(suite, Some(";" | "as" | ",")) || renomme_self)
+        .then(|| format!("import de la racine `{}`", t[racine]))
+}
+
+/// `#[cfg(test)] mod tests { … }` au niveau du fichier.
+fn est_module_de_tests(l: &Lecture, n: Node) -> bool {
+    n.parent().is_some_and(|p| p.kind() == "source_file")
+        && n.child_by_field_name("name")
+            .is_some_and(|x| l.texte(x) == "tests")
+        && n.child_by_field_name("body").is_some()
 }
 
 /// La macro d'une instruction `macro!(…);` au niveau du fichier.
@@ -295,13 +372,22 @@ fn classer(
     let texte = l.texte(n).to_owned();
     Classe::Element(match n.kind() {
         "line_comment" if texte.starts_with("//!") => Some(Section::Entete),
-        "line_comment" if texte.starts_with("///") => {
+        // `///` et `/** */` documentent ; `////` et `/***` sont de simples commentaires.
+        "line_comment" if texte.starts_with("///") && !texte.starts_with("////") => {
+            *doc = true;
+            return Classe::Marque;
+        }
+        "block_comment" if texte.starts_with("/**") && !texte.starts_with("/***") => {
             *doc = true;
             return Classe::Marque;
         }
         "line_comment" | "block_comment" => return Classe::Marque,
         "attribute_item" => {
-            attributs.push(sans_espaces(&texte));
+            let a = sans_espaces(&texte);
+            if a.starts_with("#[doc=") {
+                *doc = true;
+            }
+            attributs.push(a);
             return Classe::Marque;
         }
         "use_declaration" => Some(Section::Imports),
@@ -309,8 +395,14 @@ fn classer(
             if n.child_by_field_name("name")
                 .is_some_and(|x| l.texte(x) == "Brique") =>
         {
-            if sans_espaces(&texte) != "structBrique;" {
-                l.signaler("F012", n, "la brique s'écrit exactement `struct Brique;`");
+            if sans_espaces(&texte) != "structBrique;"
+                || attributs.iter().any(|a| !a.starts_with("#[doc="))
+            {
+                l.signaler(
+                    "F012",
+                    n,
+                    "la brique s'écrit exactement `struct Brique;`, sans attribut",
+                );
             }
             Some(Section::Brique)
         }
@@ -319,7 +411,17 @@ fn classer(
             Some(Section::Types)
         }
         "impl_item" => {
-            let x = |champ| n.child_by_field_name(champ).map(|x| l.texte(x).to_owned());
+            // Le dernier segment du chemin : `crate::Brique` est `Brique`.
+            let x = |champ| {
+                n.child_by_field_name(champ).map(|x| {
+                    l.texte(x)
+                        .rsplit("::")
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned()
+                })
+            };
             if x("trait").as_deref() == Some("Guest") && x("type").as_deref() == Some("Brique") {
                 implementation_fine(l, n);
                 Some(Section::Implementation)
@@ -338,8 +440,8 @@ fn classer(
             let est_tests = n
                 .child_by_field_name("name")
                 .is_some_and(|x| l.texte(x) == "tests");
-            if est_tests && attributs.iter().any(|a| a == "#[cfg(test)]") {
-                if !texte.contains("#[test]") {
+            if est_tests && attributs.as_slice() == ["#[cfg(test)]"] {
+                if !contient_un_test(l, n) {
                     l.signaler(
                         "F012",
                         n,
@@ -416,6 +518,36 @@ fn exiger_doc(l: &mut Lecture, n: Node, doc: bool) {
 
 /// Chaque fonction de `impl Guest for Brique` ne fait qu'appeler une fonction
 /// de logique : le contrat et la logique restent séparés.
+/// Le module contient au moins une fonction marquée `#[test]` (un vrai
+/// attribut, pas un texte dans une chaîne).
+fn contient_un_test(l: &Lecture, module: Node) -> bool {
+    let Some(corps) = module.child_by_field_name("body") else {
+        return false;
+    };
+    let mut c = corps.walk();
+    let enfants: Vec<Node> = corps.named_children(&mut c).collect();
+    enfants.windows(2).any(|w| {
+        w[0].kind() == "attribute_item"
+            && sans_espaces(l.texte(w[0])) == "#[test]"
+            && w[1].kind() == "function_item"
+    })
+}
+
+/// Un argument de délégation : un nom, `&nom`, `nom.champ`, un littéral.
+fn argument_simple(n: Node) -> bool {
+    match n.kind() {
+        "identifier" | "self" | "scoped_identifier" | "integer_literal" | "string_literal"
+        | "boolean_literal" => true,
+        "reference_expression" => n
+            .child_by_field_name("value")
+            .is_some_and(|v| argument_simple(v)),
+        "field_expression" => n
+            .child_by_field_name("value")
+            .is_some_and(|v| argument_simple(v)),
+        _ => false,
+    }
+}
+
 fn implementation_fine(l: &mut Lecture, n: Node) {
     let Some(corps) = n.child_by_field_name("body") else {
         return;
@@ -443,7 +575,15 @@ fn implementation_fine(l: &mut Lecture, n: Node) {
                 } else {
                     Some(*seule)
                 };
-                expr.is_some_and(|e| e.kind() == "call_expression")
+                expr.is_some_and(|e| {
+                    e.kind() == "call_expression"
+                        && e.child_by_field_name("function")
+                            .is_some_and(|f| f.kind() == "identifier")
+                        && e.child_by_field_name("arguments").is_some_and(|a| {
+                            let mut ca = a.walk();
+                            a.named_children(&mut ca).all(|x| argument_simple(x))
+                        })
+                })
             }
             _ => false,
         };
@@ -451,7 +591,7 @@ fn implementation_fine(l: &mut Lecture, n: Node) {
             l.signaler(
                 "F016",
                 f,
-                format!("`{nom}` ne fait qu'appeler sa fonction de logique (une seule expression d'appel)"),
+                format!("`{nom}` ne fait qu'appeler sa fonction de logique : `{nom}(arguments)`, avec de simples noms, `&nom` ou `nom.champ`"),
             );
         }
     }
@@ -602,6 +742,119 @@ mod tests {
             codes(&format!("#![allow(unused)]\n{BON}")).first(),
             Some(&"F014")
         );
+    }
+
+    /// Les contournements trouvés en relecture : chacun doit être refusé.
+    #[test]
+    fn contournements_refuses() {
+        let cas = [
+            (
+                "    Ok(s)\n",
+                "    #[path = \"../README.md\"]\n    mod cache;\n    Ok(s)\n",
+            ),
+            ("use std::fmt::Write as _;", "use std::*;"),
+            ("use std::fmt::Write as _;", "use std as s;"),
+            ("use std::fmt::Write as _;", "use std::{self as s};"),
+            (
+                "    Ok(s)\n",
+                "    let _ = std::/*x*/fs::read(\"/etc/passwd\");\n    Ok(s)\n",
+            ),
+            (
+                "    Ok(s)\n",
+                "    let _ = vec![std::fs::read(\"/etc/passwd\")];\n    Ok(s)\n",
+            ),
+            (
+                "    Ok(s)\n",
+                "    let _ = format!(\"{:?}\", std::process::Command::new(\"sh\").output());\n    Ok(s)\n",
+            ),
+            (
+                "    Ok(s)\n",
+                "    let _ = vec![include_str!(\"/etc/passwd\")];\n    Ok(s)\n",
+            ),
+            (
+                "    Ok(s)\n",
+                "    let _ = r#include_str!(\"/etc/hostname\");\n    Ok(s)\n",
+            ),
+            ("#[derive(Debug, Clone, Copy)]", "# [allow(unused)]"),
+            (
+                "#[derive(Debug, Clone, Copy)]",
+                "#[cfg_attr(all(), allow(unused))]",
+            ),
+            (
+                "#[derive(Debug, Clone, Copy)]",
+                "#[cfg_attr(all(), unsafe(no_mangle))]",
+            ),
+            (
+                "/// Une politesse.",
+                "unsafe impl Send for Ton {}\n\n/// Une politesse.",
+            ),
+            (
+                "    Ok(s)\n",
+                "    let _ = core::arch::x86_64::_rdtsc;\n    Ok(s)\n",
+            ),
+        ];
+        for (avant, apres) in cas {
+            let code = BON.replacen(avant, apres, 1);
+            assert_ne!(code, BON, "{apres}");
+            let c = codes(&code);
+            assert!(c.contains(&"F014"), "{apres} : {c:?}");
+        }
+    }
+
+    #[test]
+    fn la_brique_et_ses_tests_ne_se_detournent_pas() {
+        assert!(
+            codes(&BON.replace("struct Brique;", "#[derive(Clone)]\nstruct Brique;"))
+                .contains(&"F012")
+        );
+        assert!(
+            codes(&BON.replace(
+                "#[cfg(test)]\nmod tests",
+                "#[cfg(test)]\n#[cfg(any())]\nmod tests"
+            ))
+            .contains(&"F014")
+        );
+        let faux_test = BON.replace(
+            "    #[test]\n    fn salue()",
+            "    // #[test]\n    fn salue()",
+        );
+        assert_eq!(codes(&faux_test), ["F012"]);
+        let epais = BON.replace(
+            "saluer(&qui, Ton::Poli)",
+            "saluer(&{ qui.repeat(2) }, Ton::Poli)",
+        );
+        assert_eq!(codes(&epais), ["F016"]);
+        let fermeture = BON.replace(
+            "        saluer(&qui, Ton::Poli)\n",
+            "        (|| saluer(&qui, Ton::Poli))()\n",
+        );
+        assert_eq!(codes(&fermeture), ["F016"]);
+    }
+
+    #[test]
+    fn autres_formes_de_documentation() {
+        assert_eq!(
+            codes(&BON.replace("/// Salue quelqu'un.", "/** Salue quelqu'un. */")),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            codes(&BON.replace("/// Salue quelqu'un.", "#[doc = \"Salue quelqu'un.\"]")),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            codes(&BON.replace("/// Salue quelqu'un.", "//// Salue quelqu'un.")),
+            ["F015"]
+        );
+    }
+
+    #[test]
+    fn un_code_trop_imbrique_ne_fait_pas_tomber_le_noyau() {
+        let profond = format!("{}1{}", "[".repeat(20_000), "]".repeat(20_000));
+        let code = BON.replace(
+            "    Ok(s)\n",
+            &format!("    let _ = {profond};\n    Ok(s)\n"),
+        );
+        assert_eq!(codes(&code), ["F010"]);
     }
 
     #[test]

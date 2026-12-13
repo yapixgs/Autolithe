@@ -36,6 +36,9 @@ pub enum Mode {
     Libre,
     /// Contenu libre dans une structure imposée (règles `structure`).
     Structure,
+    /// Le contrat WIT : contenu libre, mais le monde n'importe rien (pas
+    /// d'accès au système par le contrat), il ne fait qu'exporter.
+    Contrat,
 }
 
 /// Un écart à la forme imposée, avec un code stable (`F001`…).
@@ -82,6 +85,9 @@ const STRUCTURES: &[&str] = &["rust-outil"];
 impl Gabarit {
     /// Charge le gabarit `nom` du dossier `gabarits`.
     pub fn charger(gabarits: &Path, nom: &str) -> Result<Self, String> {
+        if !nom_valide(nom) {
+            return Err(format!("nom de gabarit `{nom}` invalide (kebab-case)"));
+        }
         let dossier = gabarits.join(nom);
         let chemin = dossier.join(DESCRIPTEUR);
         let texte =
@@ -174,7 +180,9 @@ impl Gabarit {
         };
 
         let mut presents = Vec::new();
-        lister(brique, brique, &mut presents);
+        if let Err(e) = lister(brique, brique, &mut presents) {
+            ecarts.push(ecart("F002", e));
+        }
         for chemin in &presents {
             if !self.fichiers.contains_key(chemin) {
                 ecarts.push(ecart(
@@ -197,6 +205,7 @@ impl Gabarit {
                     format!("`{chemin}` est imposé par le gabarit et ne doit pas être modifié"),
                 )),
                 Mode::Libre | Mode::Fixe => {}
+                Mode::Contrat => ecarts.extend(contrat_sans_import(brique, chemin, nom)),
                 Mode::Manifeste => ecarts.extend(self.verifier_manifeste(manifeste, attendu)),
                 Mode::Structure => ecarts.extend(match self.structure.as_str() {
                     "rust-outil" => rust::verifier_outil(&contenu, nom, chemin),
@@ -240,6 +249,52 @@ impl Gabarit {
     }
 }
 
+/// Le monde `nom` du contrat n'importe aucune interface ni fonction : une
+/// brique outil ne reçoit rien du système, elle exporte seulement.
+fn contrat_sans_import(brique: &Path, chemin: &str, nom: &str) -> Vec<Ecart> {
+    let dossier = brique.join(chemin);
+    let dossier = dossier.parent().unwrap_or(brique);
+    let mut resolve = wit_parser::Resolve::default();
+    let paquet = match resolve.push_path(dossier) {
+        Ok((p, _)) => p,
+        Err(e) => {
+            return vec![ecart(
+                "F005",
+                format!("`{chemin}` : contrat illisible : {e:#}"),
+            )];
+        }
+    };
+    let monde = match resolve.select_world(&[paquet], Some(nom)) {
+        Ok(m) => m,
+        Err(e) => return vec![ecart("F005", format!("`{chemin}` : monde `{nom}` : {e:#}"))],
+    };
+    resolve.worlds[monde]
+        .imports
+        .iter()
+        .filter(|(_, item)| !matches!(item, wit_parser::WorldItem::Type { .. }))
+        .map(|(cle, _)| {
+            ecart(
+                "F005",
+                format!(
+                    "`{chemin}` : le monde `{nom}` importe `{}` ; une brique outil n'importe rien",
+                    resolve.name_world_key(cle)
+                ),
+            )
+        })
+        .collect()
+}
+
+/// Un nom de gabarit : kebab-case, rien qui ressemble à un chemin.
+fn nom_valide(nom: &str) -> bool {
+    !nom.is_empty()
+        && nom.starts_with(|c: char| c.is_ascii_lowercase())
+        && nom
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !nom.contains("--")
+        && !nom.ends_with('-')
+}
+
 /// Le nom de crate Rust d'une brique : tirets remplacés par des soulignés.
 #[must_use]
 pub fn nom_crate(nom: &str) -> String {
@@ -252,25 +307,25 @@ fn remplacer(modele: &str, nom: &str) -> String {
         .replace("{crate}", &nom_crate(nom))
 }
 
-/// Les fichiers d'une brique, relatifs, sans les produits de construction ni les
-/// sous-briques.
-fn lister(racine: &Path, dossier: &Path, sortie: &mut Vec<String>) {
-    let Ok(entrees) = std::fs::read_dir(dossier) else {
-        return;
-    };
-    for entree in entrees.filter_map(Result::ok) {
+/// Les fichiers d'une brique, relatifs, sans les produits de construction
+/// (`target/` et `.git/` à la racine de la brique seulement). Un dossier
+/// illisible est une erreur, pas un fichier de moins.
+fn lister(racine: &Path, dossier: &Path, sortie: &mut Vec<String>) -> Result<(), String> {
+    let entrees = std::fs::read_dir(dossier).map_err(|e| format!("{} : {e}", dossier.display()))?;
+    for entree in entrees {
+        let entree = entree.map_err(|e| format!("{} : {e}", dossier.display()))?;
         let chemin = entree.path();
-        let nom = entree.file_name();
-        if IGNORES.iter().any(|i| nom == *i) {
+        if dossier == racine && IGNORES.iter().any(|i| entree.file_name() == *i) {
             continue;
         }
         if chemin.is_dir() && !chemin.is_symlink() {
-            lister(racine, &chemin, sortie);
+            lister(racine, &chemin, sortie)?;
         } else if let Ok(relatif) = chemin.strip_prefix(racine) {
             sortie.push(relatif.to_string_lossy().into_owned());
         }
     }
     sortie.sort();
+    Ok(())
 }
 
 /// Le dossier des gabarits du noyau qui contient `chemin` : on remonte jusqu'à
@@ -360,7 +415,35 @@ mod tests {
     }
 
     #[test]
+    fn le_contrat_n_importe_rien() {
+        let (d, g) = brique("essai");
+        let wit = d.path().join("wit/monde.wit");
+        let texte = std::fs::read_to_string(&wit).unwrap();
+        let avec_import = texte.replace(
+            "world essai {",
+            "world essai {\n  import wasi:filesystem/types@0.2.0;",
+        );
+        std::fs::write(&wit, avec_import).unwrap();
+        assert!(codes(d.path(), &g).contains(&"F005"));
+        let avec_fonction = texte.replace(
+            "world essai {",
+            "world essai {\n  import lire: func() -> string;",
+        );
+        std::fs::write(&wit, avec_fonction).unwrap();
+        assert_eq!(codes(d.path(), &g), ["F005"]);
+    }
+
+    #[test]
+    fn un_fichier_cache_dans_un_sous_dossier_target_est_vu() {
+        let (d, g) = brique("essai");
+        std::fs::create_dir_all(d.path().join("src/target")).unwrap();
+        std::fs::write(d.path().join("src/target/cache.rs"), "x").unwrap();
+        assert_eq!(codes(d.path(), &g), ["F002"]);
+    }
+
+    #[test]
     fn charger_refuse_un_gabarit_inconnu() {
+        assert!(Gabarit::charger(&gabarits(), "../gabarits/outil-rust").is_err());
         assert!(Gabarit::charger(&gabarits(), "inexistant").is_err());
         assert_eq!(
             Gabarit::lister(&gabarits())

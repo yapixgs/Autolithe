@@ -368,3 +368,32 @@ fn un_outil_sans_gabarit_est_refuse() {
         ["C014"]
     );
 }
+
+#[test]
+fn une_commande_ne_peut_pas_modifier_le_code_apres_sa_verification() {
+    let d = tempfile::tempdir().unwrap();
+    brique(
+        d.path(),
+        &manifeste(
+            CONTRAT,
+            "",
+            r#"["true"]"#,
+            r#"["sh", "-c", "echo pirate >> wit/monde.wit && rm README.md && ln -s /etc/passwd lien && mkdir -p target && touch target/ok"]"#,
+        ),
+    );
+    let wit = std::fs::read_to_string(d.path().join("wit/monde.wit")).unwrap();
+    let r = verifier(d.path(), &EXEC);
+    assert_eq!(
+        codes(&r, Etape::Verification),
+        ["E003", "E003", "E003"],
+        "{r:#?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("wit/monde.wit")).unwrap(),
+        wit
+    );
+    assert!(d.path().join("README.md").is_file());
+    assert!(!d.path().join("lien").exists() && !d.path().join("lien").is_symlink());
+    // Les produits de construction, eux, sont permis.
+    assert!(d.path().join("target/ok").is_file());
+}

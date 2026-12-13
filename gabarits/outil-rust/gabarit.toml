@@ -10,7 +10,8 @@ structure = "rust-outil"
 # Les fichiers de la brique, et seulement eux. Modes :
 #   manifeste : brique.toml ; les parties imposées par le gabarit sont vérifiées
 #   fixe      : contenu imposé ({nom}, {crate} remplacés), vérifié à l'identique
-#   libre     : contenu libre (le contrat, la documentation)
+#   libre     : contenu libre (la documentation)
+#   contrat   : le contrat WIT, libre, mais le monde n'importe rien
 #   structure : contenu libre dans une structure imposée (règles `structure`)
 [fichiers]
 "brique.toml" = "manifeste"
@@ -18,5 +19,5 @@ structure = "rust-outil"
 "Cargo.lock" = "fixe"
 ".gitignore" = "fixe"
 "README.md" = "libre"
-"wit/monde.wit" = "libre"
+"wit/monde.wit" = "contrat"
 "src/lib.rs" = "structure"

@@ -364,7 +364,9 @@ impl Atelier {
                         .join(" ; "))
                 }
             }
-            Some(al_gabarit::Mode::Libre | al_gabarit::Mode::Structure) => Ok(()),
+            Some(
+                al_gabarit::Mode::Libre | al_gabarit::Mode::Structure | al_gabarit::Mode::Contrat,
+            ) => Ok(()),
         }
     }
 
