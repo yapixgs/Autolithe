@@ -25,6 +25,7 @@ environnement = "localhost/autolithe-rust:1.100.1"
 preparation = [
   ["cargo", "fetch", "--locked"],
   ["cargo", "fetch", "--locked", "--manifest-path", "briques/bonjour/Cargo.toml"],
+  ["cargo", "fetch", "--locked", "--manifest-path", "briques/accueil/Cargo.toml"],
 ]
 proprete = [
   ["cargo", "fmt", "--all", "--check"],

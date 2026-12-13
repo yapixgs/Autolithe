@@ -187,3 +187,44 @@ fn signatures_des_tuyaux() {
     );
     assert_eq!(signatures[1].sortie, serde_json::Value::Null);
 }
+
+/// La brique web `accueil`, construite une seule fois.
+static ACCUEIL: LazyLock<(PathBuf, Manifest)> = LazyLock::new(|| {
+    let dossier = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../briques/accueil");
+    let statut = Command::new("cargo")
+        .args(["build", "--release", "--target", "wasm32-wasip2"])
+        .current_dir(&dossier)
+        .status()
+        .expect("cargo introuvable");
+    assert!(
+        statut.success(),
+        "la construction de la brique accueil a échoué"
+    );
+    let manifeste = Manifest::charger(&dossier).unwrap();
+    (dossier, manifeste)
+});
+
+fn requete(chemin: &str) -> hyper::Request<bytes::Bytes> {
+    hyper::Request::builder()
+        .uri(format!("http://accueil.brique{chemin}"))
+        .body(bytes::Bytes::new())
+        .unwrap()
+}
+
+#[test]
+fn une_brique_web_repond_en_http_dans_son_bac_a_sable() {
+    let (dossier, manifeste) = &*ACCUEIL;
+    let brique = al_runtime::web::BriqueWeb::charger(dossier, manifeste).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let page = rt.block_on(brique.repondre(requete("/"))).unwrap();
+    assert_eq!(page.statut, 200);
+    assert!(String::from_utf8_lossy(&page.corps).contains("AUTOLITHE"));
+    let etat = rt.block_on(brique.repondre(requete("/etat?x=1"))).unwrap();
+    assert_eq!(&etat.corps[..], br#"{"etat":"nominal"}"#);
+    assert_eq!(
+        rt.block_on(brique.repondre(requete("/rien")))
+            .unwrap()
+            .statut,
+        404
+    );
+}

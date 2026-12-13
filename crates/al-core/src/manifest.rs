@@ -47,6 +47,9 @@ pub enum Genre {
     Noyau,
     /// Une fonction pure ou un outil appelé par tuyau.
     Outil,
+    /// Une page, une route ou une API : un composant `wasi:http/proxy` qui
+    /// reçoit une requête HTTP et rend une réponse.
+    Web,
     /// Un agent IA (harnais + modèle).
     Agent,
     /// Un service qui tourne en continu.
@@ -62,6 +65,7 @@ impl std::fmt::Display for Genre {
         f.write_str(match self {
             Genre::Noyau => "noyau",
             Genre::Outil => "outil",
+            Genre::Web => "web",
             Genre::Agent => "agent",
             Genre::Service => "service",
             Genre::Traduction => "traduction",

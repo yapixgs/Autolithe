@@ -7,9 +7,11 @@
 //!
 //! Il écoute sur 127.0.0.1 par défaut : on y accède par un tunnel SSH.
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::SystemTime;
 
 use al_atelier::Atelier;
 use al_core::{Genre, Topic};
@@ -17,7 +19,7 @@ use al_store::Journal;
 use axum::extract::{Path as Chemin, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -122,6 +124,9 @@ pub fn routeur(config: Config) -> Router {
         .route("/api/briques/{nom}/executer", post(executer))
         .route("/api/journal", get(journal))
         .route("/api/intentions", post(intention))
+        .route("/b/{nom}", any(servir_brique))
+        .route("/b/{nom}/", any(servir_brique))
+        .route("/b/{nom}/{*reste}", any(servir_brique))
         .with_state(Arc::new(config))
 }
 
@@ -345,4 +350,100 @@ async fn intention(State(config): State<Arc<Config>>, Json(p): Json<ParamIntenti
         }
     });
     Ok(Json(json!({"acceptee": true})))
+}
+
+/// Les briques web compilées, par composant : recompilées quand le fichier change.
+type CacheWeb = HashMap<PathBuf, (SystemTime, Arc<al_runtime::web::BriqueWeb>)>;
+static BRIQUES_WEB: LazyLock<Mutex<CacheWeb>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// La brique web `nom`, compilée (depuis le cache si son composant n'a pas changé).
+fn brique_web(config: &Config, nom: &str) -> Result<Arc<al_runtime::web::BriqueWeb>, Erreur> {
+    let atelier = config.atelier()?;
+    let (dossier, manifeste) = atelier
+        .brique(nom)
+        .map_err(|e| Erreur(StatusCode::NOT_FOUND, e))?;
+    if manifeste.brique.genre != Genre::Web {
+        return Err(Erreur(
+            StatusCode::NOT_FOUND,
+            format!("`{nom}` n'est pas une brique web"),
+        ));
+    }
+    let execution = manifeste.execution.as_ref().ok_or_else(|| {
+        Erreur(
+            StatusCode::NOT_FOUND,
+            format!("`{nom}` n'est pas construite"),
+        )
+    })?;
+    let composant = dossier.join(&execution.composant);
+    let date = std::fs::metadata(&composant)
+        .and_then(|m| m.modified())
+        .map_err(|_| {
+            Erreur(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("`{nom}` n'est pas encore construite (Vérifier)"),
+            )
+        })?;
+    let mut cache = BRIQUES_WEB.lock().expect("cache non empoisonné");
+    if let Some((d, b)) = cache.get(&composant)
+        && *d == date
+    {
+        return Ok(Arc::clone(b));
+    }
+    let brique = Arc::new(
+        al_runtime::web::BriqueWeb::charger(&dossier, &manifeste)
+            .map_err(|e| Erreur(StatusCode::BAD_GATEWAY, e.to_string()))?,
+    );
+    cache.insert(composant, (date, Arc::clone(&brique)));
+    Ok(brique)
+}
+
+/// `/b/<brique>/<chemin>` : la requête est confiée à la brique web, dans son
+/// bac à sable ; elle voit le chemin à partir de `/`.
+async fn servir_brique(
+    State(config): State<Arc<Config>>,
+    Chemin(parametres): Chemin<HashMap<String, String>>,
+    requete: axum::extract::Request,
+) -> Result<Response, Erreur> {
+    let nom = parametres.get("nom").cloned().unwrap_or_default();
+    let reste = parametres.get("reste").cloned().unwrap_or_default();
+    let config_bloquante = Arc::clone(&config);
+    let nom_bloquant = nom.clone();
+    let brique = tokio::task::spawn_blocking(move || brique_web(&config_bloquante, &nom_bloquant))
+        .await
+        .map_err(|e| Erreur::interne(e.to_string()))??;
+
+    let (parties, corps) = requete.into_parts();
+    let corps = axum::body::to_bytes(corps, al_runtime::web::CORPS_MAX)
+        .await
+        .map_err(|e| Erreur(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()))?;
+    let requete_unique = parties
+        .uri
+        .query()
+        .map_or_else(|| format!("/{reste}"), |q| format!("/{reste}?{q}"));
+    let mut vers_brique = hyper::Request::builder()
+        .method(parties.method)
+        .uri(format!("http://{nom}.brique{requete_unique}"));
+    for (cle, valeur) in &parties.headers {
+        // Les en-têtes de la connexion unique restent au pupitre.
+        if !cle.as_str().starts_with("x-auth-request")
+            && cle != header::COOKIE
+            && cle != header::AUTHORIZATION
+        {
+            vers_brique = vers_brique.header(cle, valeur);
+        }
+    }
+    let vers_brique = vers_brique
+        .body(corps)
+        .map_err(|e| Erreur::requete(e.to_string()))?;
+    let reponse = brique
+        .repondre(vers_brique)
+        .await
+        .map_err(|e| Erreur(StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let mut sortie = Response::builder().status(reponse.statut);
+    for (cle, valeur) in reponse.entetes {
+        sortie = sortie.header(cle, valeur);
+    }
+    sortie
+        .body(axum::body::Body::from(reponse.corps))
+        .map_err(|e| Erreur::interne(e.to_string()))
 }

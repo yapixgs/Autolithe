@@ -68,6 +68,23 @@ Les étapes imposées : `cargo fetch --locked` (préparation), `cargo fmt --chec
 `cargo clippy -D warnings` (propreté), `cargo test` puis la construction du composant
 `wasm32-wasip2` (vérification).
 
+## `web-rust` : une page, une route, une API
+
+Une brique de genre `web` est un composant WebAssembly qui implémente le monde **standard**
+`wasi:http/proxy` : il reçoit une requête HTTP et rend une réponse. Pas de contrat WIT propre
+(le contrat, c'est HTTP), pas de requête sortante : le noyau refuse tout envoi et n'embarque même
+pas de client HTTP pour les briques. Même bac à sable que les outils (quotas, droits).
+
+Structure de `src/lib.rs` (jeu `rust-web`) : le même ordre que `outil-rust`, sans
+`wit_bindgen::generate!` ; l'implémentation est `impl wasi::exports::http::incoming_handler::Guest
+for Brique` (qui ne fait qu'appeler sa logique) et l'export `wasi::http::proxy::export!(Brique);`.
+Interdits en plus : les liaisons `wasi` vers les fichiers, sockets, requêtes sortantes et
+l'environnement (`filesystem`, `sockets`, `outgoing_handler`, `environment`, `exit`).
+
+Le pupitre sert chaque brique web sur `/b/<brique>/…` : elle voit le chemin à partir de `/` ; les
+en-têtes de la connexion unique (cookies, `X-Auth-Request-*`) ne lui sont pas transmis. Exemple :
+[`briques/accueil`](../briques/accueil).
+
 ## Codes
 
 | Code | Écart |

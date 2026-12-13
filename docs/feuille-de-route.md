@@ -17,9 +17,10 @@ vérification **isolée en conteneur**, bac à sable WebAssembly, atelier (MCP),
 - **Démo** : un codeur qui range mal son code est refusé, puis corrige.
 
 ### J1b — Le pupitre de niveau 0 et le type `web`
-- Pupitre au style du noyau (orange sombre, néon), accessible derrière la connexion unique.
+- Pupitre au style du noyau (orange sombre, néon), accessible derrière la connexion unique ✅
 - Points d'extension du pupitre et type de brique `extension`.
-- Type `web` et son gabarit ; éditeur du graphe (nœuds = briques, fils = tuyaux et topics).
+- Type `web` et son gabarit `web-rust`, servi par le pupitre sur `/b/<brique>/` ✅
+- Éditeur du graphe (nœuds = briques, fils = tuyaux et topics).
 
 ### J2 — Le comité de relecture
 - Agents relecteurs : sécurité, architecture & format, tests.
