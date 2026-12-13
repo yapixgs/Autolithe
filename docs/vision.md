@@ -47,6 +47,31 @@ déplace et se remplace de la même façon.
     ça ne suffit pas : l'**agent réparateur** propose un correctif, qui passe le même cadre que
     tout le reste.
 
+## Le serveur est un graphe de briques
+
+Comme dans n8n, on voit des nœuds reliés par des fils — mais ce n'est pas une automatisation posée
+sur un serveur : **c'est le fonctionnement du serveur lui-même**. Une requête entre par une brique
+`web`, traverse des briques de logique, lit une brique de `stockage`, ressort. Un nœud est une
+brique d'un **type** (web, outil, service, stockage, déclencheur, traduction, agent, extension),
+chaque type a son gabarit ; un fil est un **tuyau typé** (le noyau vérifie que la sortie de l'un
+correspond à l'entrée de l'autre) ou un **topic**. Modifier le graphe dans le pupitre, c'est
+produire une nouvelle version de l'assemblage : vérifiée, relue, déployée. Le graphe affiché est
+exactement ce qui tourne.
+
+## Niveau 0 : l'OS
+
+- **Niveau 0 — embarqué dans le noyau, fixe et propre.** Stockage, vérification et tests,
+  hébergement du code (forge), bus d'événements, orchestration, **pupitre web**. Personne n'y
+  touche en temps normal : il ne change qu'avec une nouvelle version du noyau, relue par un humain.
+- **Niveau 1 et plus — tout le reste.** Projets, briques des utilisateurs, extensions : construits,
+  relus et réparés par les agents, posés sur le niveau 0. Fractal : un projet de niveau 1 contient
+  des briques de niveau 2, et ainsi de suite.
+
+Le **pupitre** est une brique de niveau 0 avec des **points d'extension** (panneaux, vues du
+graphe, actions sur une brique, tableaux de bord). Une **extension** est une brique de niveau 1, de
+type `extension`, avec son contrat : on en ajoute, on en retire, les agents en écrivent ; elle passe
+la boucle et le comité comme tout le reste et ne peut pas casser le socle.
+
 ## Le principe d'amorçage
 
 **On construit la base à la main ; ensuite, la base construit le reste.**
