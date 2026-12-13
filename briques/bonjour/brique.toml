@@ -24,8 +24,10 @@ reseau = []
 secrets = []
 
 [etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = [["cargo", "fetch", "--locked"]]
 proprete = [
   ["cargo", "fmt", "--check"],
-  ["cargo", "clippy", "--target", "wasm32-wasip2", "--", "-D", "warnings"],
+  ["cargo", "clippy", "--offline", "--target", "wasm32-wasip2", "--", "-D", "warnings"],
 ]
-verification = [["cargo", "build", "--release", "--target", "wasm32-wasip2"]]
+verification = [["cargo", "build", "--offline", "--release", "--target", "wasm32-wasip2"]]

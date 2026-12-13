@@ -16,8 +16,9 @@ jobs:
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           git fetch --quiet --depth=1 origin "$GITHUB_SHA"
           git checkout --quiet FETCH_HEAD
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.100.1"
           components: rustfmt, clippy
           targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
@@ -26,5 +27,7 @@ jobs:
             .
             briques/bonjour
       - run: cargo build --workspace
-      # Le dépôt se vérifie avec son propre vérificateur.
+      - name: Construire l'environnement des briques
+        run: podman build -t localhost/autolithe-rust:1.100.1 environnements/rust
+      # Le dépôt se vérifie avec son propre vérificateur, chaque étape isolée dans un conteneur.
       - run: ./target/debug/al verifier .

@@ -1,0 +1,7 @@
+# L'environnement des briques Rust : la chaîne de rust-toolchain.toml, avec la cible
+# WebAssembly. Construit localement :
+#   podman build -t localhost/autolithe-rust:1.100.1 environnements/rust
+FROM docker.io/library/rust:1.100.1-slim-trixie
+RUN rustup component add rustfmt clippy \
+ && rustup target add wasm32-wasip2 \
+ && chmod -R a+rX "$RUSTUP_HOME" "$CARGO_HOME"

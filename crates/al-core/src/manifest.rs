@@ -116,10 +116,17 @@ pub struct Droits {
 /// La conformité est contrôlée par le noyau. La propreté (format, lint) et la
 /// vérification (tests) sont déclarées par la brique, dans son langage.
 /// Chaque commande est un tableau d'arguments, lancé sans shell depuis le
-/// dossier de la brique.
+/// dossier de la brique. Isolées, elles tournent dans un conteneur
+/// `environnement`, sans réseau sauf pour la `preparation`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Etapes {
+    /// Image OCI dans laquelle tournent les commandes quand elles sont isolées
+    /// (`localhost/autolithe-rust:1.100.1`).
+    pub environnement: String,
+    /// Commandes de préparation, les seules à avoir le réseau (télécharger les
+    /// dépendances : `cargo fetch`). Elles ne doivent exécuter aucun code de la brique.
+    pub preparation: Vec<Vec<String>>,
     pub proprete: Vec<Vec<String>>,
     pub verification: Vec<Vec<String>>,
 }
@@ -183,6 +190,8 @@ reseau = []
 secrets = []
 
 [etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = [["cargo", "fetch"]]
 proprete = [["cargo", "fmt", "--check"]]
 verification = [["cargo", "test"]]
 "#;

@@ -17,6 +17,13 @@ use clap::{Parser, Subcommand};
     about = "Autolithe : le système qui se construit lui-même"
 )]
 struct Cli {
+    /// Moteur de conteneurs pour isoler les commandes des briques.
+    #[arg(long, global = true, default_value = "podman")]
+    moteur: String,
+    /// Lancer les commandes des briques directement sur la machine, sans conteneur.
+    /// Réservé au code de confiance.
+    #[arg(long, global = true)]
+    sans_isolation: bool,
     /// Fichier du journal d'événements.
     #[arg(long, global = true, default_value = ".autolithe/journal.sqlite3")]
     journal: PathBuf,
@@ -74,6 +81,16 @@ enum Commande {
     },
 }
 
+fn isolation(moteur: &str, sans: bool) -> al_verifier::Isolation {
+    if sans {
+        al_verifier::Isolation::Aucune
+    } else {
+        al_verifier::Isolation::Conteneur {
+            moteur: moteur.to_owned(),
+        }
+    }
+}
+
 fn main() -> anyhow::Result<ExitCode> {
     let cli = Cli::parse();
     match cli.commande {
@@ -84,8 +101,9 @@ fn main() -> anyhow::Result<ExitCode> {
         } => {
             let rapport = al_verifier::verifier(
                 &chemin,
-                al_verifier::Options {
+                &al_verifier::Options {
                     executer: !conformite,
+                    isolation: isolation(&cli.moteur, cli.sans_isolation),
                 },
             );
             if json {
@@ -141,7 +159,11 @@ fn main() -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Commande::Mcp { racine } => {
-            let atelier = al_atelier::Atelier::new(racine, journal::ouvrir(&cli.journal)?);
+            let atelier = al_atelier::Atelier::new(
+                racine,
+                journal::ouvrir(&cli.journal)?,
+                isolation(&cli.moteur, cli.sans_isolation),
+            );
             al_atelier::mcp::servir(&atelier, std::io::stdin().lock(), std::io::stdout().lock())?;
             Ok(ExitCode::SUCCESS)
         }

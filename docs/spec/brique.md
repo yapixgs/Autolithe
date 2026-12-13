@@ -42,8 +42,10 @@ reseau = ["api.exemple.org"]
 secrets = ["EXEMPLE_API_KEY"]        # des références, jamais des valeurs
 
 [etapes]                    # commandes sans shell, lancées depuis la brique
+environnement = "localhost/autolithe-rust:1.100.1"   # image OCI des commandes isolées
+preparation = [["cargo", "fetch", "--locked"]]       # seules commandes avec réseau
 proprete = [["cargo", "fmt", "--check"]]
-verification = [["cargo", "test"]]
+verification = [["cargo", "test", "--offline"]]
 ```
 
 ## Topics
@@ -56,10 +58,22 @@ Convention : `domaine.evenement` (`test.echoue`, `contrat.casse`, `infra.derive.
 | Étape | Qui contrôle | Contenu |
 |---|---|---|
 | conformité | le noyau | manifeste, fichiers obligatoires, topics, secrets, contrat WIT |
-| propreté | la brique | `etapes.proprete` (format, lint) |
+| propreté | la brique | `etapes.preparation` (réseau) puis `etapes.proprete` (format, lint) |
 | vérification | la brique | `etapes.verification` (tests) |
 
-La première étape qui échoue arrête la boucle. Les sous-briques de `briques/` sont
+La première étape qui échoue arrête la boucle.
+
+### Isolation
+
+Par défaut, chaque commande d'étape tourne dans un conteneur `etapes.environnement` lancé par
+podman (`--moteur`) : seul le dossier de la brique est monté, aucune capacité, pas de nouveaux
+privilèges, 2 Gio de mémoire, 1024 processus, **pas de réseau** sauf pour `preparation` (qui ne
+doit exécuter aucun code de la brique : `cargo fetch`). Les dépendances téléchargées vont dans un
+volume propre à la brique (`al-cache-<nom>`). `--sans-isolation` lance les commandes directement
+sur la machine : réservé au code de confiance.
+
+L'environnement Rust se construit avec
+`podman build -t localhost/autolithe-rust:1.100.1 environnements/rust`. Les sous-briques de `briques/` sont
 vérifiées récursivement. `--json` donne un rapport lisible par les agents.
 
 ### Codes
@@ -76,6 +90,7 @@ vérifiées récursivement. `--json` donne un rapport lisible par les agents.
 | C008 | contrat WIT hors de la brique, introuvable, illisible, ou monde absent |
 | C009 | étapes de propreté / vérification vides |
 | C010 | `execution.composant` hors de la brique |
+| C011 | `etapes.environnement` vide |
 | E001 | une commande d'étape n'a pas pu démarrer |
 | E002 | une commande d'étape a échoué |
 

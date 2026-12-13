@@ -22,6 +22,8 @@ reseau = []
 secrets = []
 
 [etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = []
 proprete = [["true"]]
 verification = [["true"]]
 "#;
@@ -65,7 +67,13 @@ mod tests {
     fn la_brique_creee_est_conforme() {
         let racine = tempfile::tempdir().unwrap();
         let dossier = creer(racine.path(), "bonjour").unwrap();
-        let rapport = al_verifier::verifier(&dossier, al_verifier::Options { executer: true });
+        let rapport = al_verifier::verifier(
+            &dossier,
+            &al_verifier::Options {
+                executer: true,
+                isolation: al_verifier::Isolation::Aucune,
+            },
+        );
         assert!(rapport.reussi(), "{rapport:#?}");
     }
 

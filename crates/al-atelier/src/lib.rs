@@ -42,6 +42,7 @@ pub struct Reponse {
 pub struct Atelier {
     racine: PathBuf,
     journal: Journal,
+    isolation: al_verifier::Isolation,
 }
 
 /// Publie le rapport d'une vérification : `brique.verifiee` ou `brique.refusee`.
@@ -116,8 +117,12 @@ fn schema(proprietes: &Value, requis: &[&str]) -> Value {
 
 impl Atelier {
     #[must_use]
-    pub fn new(racine: PathBuf, journal: Journal) -> Self {
-        Self { racine, journal }
+    pub fn new(racine: PathBuf, journal: Journal, isolation: al_verifier::Isolation) -> Self {
+        Self {
+            racine,
+            journal,
+            isolation,
+        }
     }
 
     #[must_use]
@@ -237,8 +242,13 @@ impl Atelier {
             )?),
             "brique_verifier" => {
                 let (dossier, _) = self.brique(chaine(args, "brique")?)?;
-                let rapport =
-                    al_verifier::verifier(&dossier, al_verifier::Options { executer: true });
+                let rapport = al_verifier::verifier(
+                    &dossier,
+                    &al_verifier::Options {
+                        executer: true,
+                        isolation: self.isolation.clone(),
+                    },
+                );
                 publier_verification(&self.journal, &rapport)?;
                 ecriture(serde_json::to_value(&rapport).expect("un rapport se sérialise"))
             }
