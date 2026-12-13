@@ -36,9 +36,14 @@ Studio et production sont **le même noyau** ; seules changent les briques prés
 | **Assemblage** | une brique composée déclare ses sous-briques, leurs versions et le branchement des tuyaux | ⏳ |
 | **`.bloc`** | export de la structure d'un projet : arbre de briques, assemblage, configuration, schémas de données ; signé, versionné | ⏳ |
 
-Genres de briques : `noyau`, `outil` (fonction), `service` (tourne en continu), `stockage`
-(possède des données), `traduction` (enveloppe un outil ou un système externe), `infra`, `agent`,
-`assemblage`.
+Types (genres) de briques, chacun avec son gabarit : `web` (page, route, API), `outil` (fonction
+pure), `service` (tourne en continu), `stockage` (possède des données), `declencheur` (minuterie,
+webhook, événement), `traduction` (pont vers un système extérieur), `agent`, `extension` (plugin du
+pupitre), `assemblage` (le graphe d'un projet), `noyau`.
+
+**Niveaux.** Niveau 0 : les briques embarquées dans le noyau (stockage, vérification, forge, bus,
+orchestration, pupitre), fixes, modifiées seulement par une nouvelle version du noyau. Niveau 1 et
+plus : les projets et extensions, construits par les agents.
 
 ### 2. La vérification
 
@@ -127,9 +132,10 @@ version relue et signée → projet.bloc vN → production : déploiement progre
 | Identité | Kanidm ou Pocket ID | service |
 | Entrée web, certificats | Traefik, cert-manager | infra |
 | Modèles IA | LiteLLM | traduction |
-| Pupitre web | assemblage de briques | assemblage |
+| Pupitre web | brique de niveau 0, avec points d'extension pour les briques `extension` | noyau |
 
-Ces briques sont construites **par le système lui-même** une fois la base en place (voir le
+Les briques de niveau 0 (stockage, forge, bus, orchestration, pupitre) sont embarquées dans le
+noyau. Les autres briques d'infrastructure sont construites **par le système lui-même** une fois la base en place (voir le
 [principe d'amorçage](vision.md#le-principe-damorçage)). Les **droits** qu'elles demandent
 (réseau, fichiers, secrets) sont toujours accordés par un humain.
 
