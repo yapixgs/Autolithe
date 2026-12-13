@@ -12,8 +12,9 @@ ma-brique/
 
 ## `brique.toml`
 
-Toutes les sections sont obligatoires ; seul `[contrat]` est facultatif pour le genre
-`noyau`. Les champs inconnus sont refusés. Schéma complet : `al schema`.
+Toutes les sections sont obligatoires ; `[contrat]` est facultatif pour les genres `noyau` et
+`agent`. Un agent déclare un `[harnais]` (voir [le harnais](../harnais.md)) et peut avoir des
+`[etapes]` vides. Les champs inconnus sont refusés. Schéma complet : `al schema`.
 
 ```toml
 [brique]
@@ -91,8 +92,11 @@ vérifiées récursivement. `--json` donne un rapport lisible par les agents.
 | C009 | étapes de propreté / vérification vides |
 | C010 | `execution.composant` hors de la brique |
 | C011 | `etapes.environnement` vide |
+| C012 | genre `agent` sans `[harnais]`, ou `[harnais]` sur un autre genre |
+| C013 | harnais : consignes ou sortie introuvables, schéma de sortie invalide, `tours_max` nul |
 | E001 | une commande d'étape n'a pas pu démarrer |
 | E002 | une commande d'étape a échoué |
+| E003 | une commande d'étape a modifié ou créé un `brique.toml` (remis tel quel) |
 
 ## Exécution : `al run`
 

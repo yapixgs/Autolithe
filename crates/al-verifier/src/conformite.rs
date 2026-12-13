@@ -81,7 +81,7 @@ pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
     }
 
     match (&manifeste.contrat, identite.genre) {
-        (None, Genre::Noyau) => {}
+        (None, Genre::Noyau | Genre::Agent) => {}
         (None, genre) => problemes.push(probleme(
             "C007",
             format!("une brique de genre `{genre}` doit déclarer un [contrat] WIT"),
@@ -101,7 +101,23 @@ pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
         ));
     }
 
-    if manifeste.etapes.proprete.is_empty() || manifeste.etapes.verification.is_empty() {
+    match (&manifeste.harnais, identite.genre) {
+        (Some(harnais), Genre::Agent) => problemes.extend(controler_harnais(chemin, harnais)),
+        (None, Genre::Agent) => problemes.push(probleme(
+            "C012",
+            "une brique de genre `agent` doit déclarer un [harnais]",
+        )),
+        (Some(_), genre) => problemes.push(probleme(
+            "C012",
+            format!("seule une brique de genre `agent` a un [harnais], pas `{genre}`"),
+        )),
+        (None, _) => {}
+    }
+
+    let sans_code = identite.genre == Genre::Agent;
+    if !sans_code
+        && (manifeste.etapes.proprete.is_empty() || manifeste.etapes.verification.is_empty())
+    {
         problemes.push(probleme(
             "C009",
             "etapes.proprete et etapes.verification doivent chacune lister au moins une commande",
@@ -122,6 +138,69 @@ pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
     }
 
     (Some(manifeste), problemes)
+}
+
+/// Les consignes et le schéma de sortie existent dans la brique ; le schéma est
+/// un schéma JSON valide.
+fn controler_harnais(chemin: &Path, harnais: &al_core::Harnais) -> Vec<Probleme> {
+    let mut problemes = Vec::new();
+    for (champ, fichier) in [
+        ("consignes", &harnais.consignes),
+        ("sortie", &harnais.sortie),
+    ] {
+        if !reste_dans_la_brique(fichier) || !chemin.join(fichier).is_file() {
+            problemes.push(probleme(
+                "C013",
+                format!(
+                    "harnais.{champ} `{}` introuvable dans la brique",
+                    fichier.display()
+                ),
+            ));
+        }
+    }
+    if problemes.is_empty() {
+        let texte = std::fs::read_to_string(chemin.join(&harnais.sortie)).unwrap_or_default();
+        match serde_json::from_str::<serde_json::Value>(&texte) {
+            Err(e) => problemes.push(probleme(
+                "C013",
+                format!("harnais.sortie : JSON invalide : {e}"),
+            )),
+            Ok(schema) => {
+                if let Err(e) = jsonschema::meta::validate(&schema) {
+                    problemes.push(probleme(
+                        "C013",
+                        format!("harnais.sortie : schéma invalide : {e}"),
+                    ));
+                }
+            }
+        }
+    }
+    for motif in &harnais.outils {
+        if !motif_outil_valide(motif) {
+            problemes.push(probleme(
+                "C013",
+                format!(
+                    "harnais.outils : motif `{motif}` invalide (nom exact, `<brique>__*` ou `*__*`)"
+                ),
+            ));
+        }
+    }
+    if harnais.tours_max == 0 {
+        problemes.push(probleme("C013", "harnais.tours_max doit être au moins 1"));
+    }
+    problemes
+}
+
+/// Un motif d'outil : un nom exact (`brique_lire_fichier`, `bonjour__saluer`),
+/// `<brique>__*` ou `*__*`.
+#[must_use]
+pub fn motif_outil_valide(motif: &str) -> bool {
+    static EXACT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9_-]*$").unwrap());
+    match motif.strip_suffix("__*") {
+        Some("*") => true,
+        Some(brique) => nom_valide(brique),
+        None => EXACT.is_match(motif),
+    }
 }
 
 /// Un chemin relatif qui ne remonte pas au-dessus de la brique.

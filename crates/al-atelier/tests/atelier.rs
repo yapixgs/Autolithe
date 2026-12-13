@@ -163,6 +163,29 @@ fn la_constitution_est_appliquee() {
     );
     assert!(e.contains("noyau"), "{e}");
 
+    let renomme = manifeste.replace("nom = \"essai\"", "nom = \"bonjour\"");
+    let e = erreur(
+        &a,
+        "brique_ecrire_fichier",
+        &json!({"brique": "essai", "chemin": "brique.toml", "contenu": renomme}),
+    );
+    assert!(e.contains("ne change pas de nom"), "{e}");
+    let e = erreur(
+        &a,
+        "brique_ecrire_fichier",
+        &json!({"brique": "essai", "chemin": "briques/x/brique.toml", "contenu": manifeste}),
+    );
+    assert!(e.contains("sous-brique"), "{e}");
+    let harnache = format!(
+        "{manifeste}\n[harnais]\nrole = \"x\"\nmodele = \"x\"\nconsignes = \"README.md\"\noutils = []\nsortie = \"x\"\ntours_max = 1\n"
+    );
+    let e = erreur(
+        &a,
+        "brique_ecrire_fichier",
+        &json!({"brique": "essai", "chemin": "brique.toml", "contenu": harnache}),
+    );
+    assert!(e.contains("harnais"), "{e}");
+
     assert!(erreur(&a, "brique_creer", &json!({"nom": "../evasion"})).contains("kebab-case"));
     assert!(erreur(&a, "brique_creer", &json!({"nom": "essai"})).contains("existe déjà"));
     assert!(erreur(&a, "outil_inconnu", &json!({})).contains("inconnu"));

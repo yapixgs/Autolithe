@@ -13,8 +13,9 @@
 
 mod conformite;
 mod execution;
+mod garde;
 
-pub use conformite::nom_valide;
+pub use conformite::{motif_outil_valide, nom_valide};
 
 use std::path::{Path, PathBuf};
 
@@ -100,6 +101,9 @@ pub enum Isolation {
 pub fn verifier(chemin: &Path, options: &Options) -> Rapport {
     let (manifeste, conformite) = conformite::controler(chemin);
     let mut etapes = vec![rapport_etape(Etape::Conformite, conformite)];
+    // Les commandes d'une brique ne doivent pas réécrire ses manifestes (genre,
+    // droits, harnais) : ce serait contourner l'atelier et la Constitution.
+    let manifestes_avant = garde::Manifestes::photographier(chemin);
 
     for etape in [Etape::Proprete, Etape::Verification] {
         let precedente_ok = etapes.iter().all(|e| e.statut == Statut::Reussie);
@@ -126,6 +130,7 @@ pub fn verifier(chemin: &Path, options: &Options) -> Rapport {
                 if problemes.is_empty() {
                     problemes = execution::lancer(chemin, m, commandes, &options.isolation, false);
                 }
+                problemes.extend(manifestes_avant.restaurer_si_modifies());
                 rapport_etape(etape, problemes)
             }
             _ => RapportEtape {

@@ -97,7 +97,13 @@ pub fn executer_et_publier(
     }
 }
 
-fn publier(journal: &Journal, topic: &str, source: &str, donnees: &Value) -> Result<(), String> {
+/// Publie un événement du noyau.
+pub fn publier(
+    journal: &Journal,
+    topic: &str,
+    source: &str,
+    donnees: &Value,
+) -> Result<(), String> {
     let topic = Topic::publie(topic).expect("topic du noyau valide");
     journal
         .publier(&topic, source, donnees)
@@ -132,7 +138,8 @@ impl Atelier {
 
     /// Les briques de la racine : (nom, dossier, manifeste). Celles dont le
     /// manifeste est illisible sont ignorées (`al verifier` les signale).
-    fn briques(&self) -> Vec<(String, PathBuf, Manifest)> {
+    #[must_use]
+    pub fn briques(&self) -> Vec<(String, PathBuf, Manifest)> {
         let mut dossiers = vec![self.racine.clone()];
         let sous = self.racine.join(al_verifier::SOUS_BRIQUES);
         if let Ok(entrees) = std::fs::read_dir(&sous) {
@@ -154,19 +161,37 @@ impl Atelier {
             .collect()
     }
 
-    fn brique(&self, nom: &str) -> Result<(PathBuf, Manifest), String> {
-        self.briques()
+    /// La brique `nom`. Deux briques du même nom sont une erreur : on ne sait
+    /// pas laquelle est la vraie.
+    pub fn brique(&self, nom: &str) -> Result<(PathBuf, Manifest), String> {
+        let mut trouvees: Vec<_> = self
+            .briques()
             .into_iter()
-            .find(|(n, _, _)| n == nom)
-            .map(|(_, d, m)| (d, m))
-            .ok_or_else(|| format!("brique `{nom}` introuvable"))
+            .filter(|(n, _, _)| n == nom)
+            .collect();
+        match trouvees.len() {
+            0 => Err(format!("brique `{nom}` introuvable")),
+            1 => {
+                let (_, d, m) = trouvees.remove(0);
+                Ok((d, m))
+            }
+            _ => Err(format!(
+                "plusieurs briques s'appellent `{nom}` : corrigez les manifestes"
+            )),
+        }
     }
 
-    /// Une brique que les outils ont le droit de modifier : pas le noyau.
-    fn brique_modifiable(&self, nom: &str) -> Result<(PathBuf, Manifest), String> {
+    /// Une brique que les outils ont le droit de modifier : ni le noyau, ni un agent.
+    pub fn brique_modifiable(&self, nom: &str) -> Result<(PathBuf, Manifest), String> {
         let (dossier, manifeste) = self.brique(nom)?;
-        if manifeste.brique.genre == al_core::Genre::Noyau {
-            return Err("le noyau ne se modifie que par une PR validée par un humain (Constitution, règle 6)".into());
+        match manifeste.brique.genre {
+            al_core::Genre::Noyau => {
+                return Err("le noyau ne se modifie que par une PR validée par un humain (Constitution, règle 6)".into());
+            }
+            al_core::Genre::Agent => {
+                return Err("un agent ne modifie pas les agents : leurs consignes se changent par une PR humaine (Constitution, règle 6)".into());
+            }
+            _ => {}
         }
         Ok((dossier, manifeste))
     }
@@ -192,6 +217,21 @@ impl Atelier {
             }
         }
         outils
+    }
+
+    /// Vérifie la brique `nom` (boucle complète, avec l'isolation de l'atelier)
+    /// et publie le résultat.
+    pub fn verifier(&self, nom: &str) -> Result<al_verifier::Rapport, String> {
+        let (dossier, _) = self.brique(nom)?;
+        let rapport = al_verifier::verifier(
+            &dossier,
+            &al_verifier::Options {
+                executer: true,
+                isolation: self.isolation.clone(),
+            },
+        );
+        publier_verification(&self.journal, &rapport)?;
+        Ok(rapport)
     }
 
     /// Appelle l'outil `nom` avec les arguments `args` (un objet JSON).
@@ -241,15 +281,7 @@ impl Atelier {
                 chaine(args, "contenu")?,
             )?),
             "brique_verifier" => {
-                let (dossier, _) = self.brique(chaine(args, "brique")?)?;
-                let rapport = al_verifier::verifier(
-                    &dossier,
-                    &al_verifier::Options {
-                        executer: true,
-                        isolation: self.isolation.clone(),
-                    },
-                );
-                publier_verification(&self.journal, &rapport)?;
+                let rapport = self.verifier(chaine(args, "brique")?)?;
                 ecriture(serde_json::to_value(&rapport).expect("un rapport se sérialise"))
             }
             "brique_executer" => {
@@ -336,14 +368,33 @@ impl Atelier {
     fn ecrire_fichier(&self, brique: &str, chemin: &str, contenu: &str) -> Result<Value, String> {
         let (dossier, manifeste) = self.brique_modifiable(brique)?;
         let cible = confiner(&dossier, chemin)?;
+        if Path::new(chemin)
+            .file_name()
+            .is_some_and(|f| f == MANIFEST_FILE)
+            && Path::new(chemin) != Path::new(MANIFEST_FILE)
+        {
+            return Err("une brique ne crée pas de sous-brique : c'est à l'architecte de prévoir une brique à part".into());
+        }
         if Path::new(chemin) == Path::new(MANIFEST_FILE) {
             let nouveau: Manifest = Manifest::depuis_texte(contenu)
                 .map_err(|e| format!("brique.toml invalide : {e}"))?;
+            if nouveau.brique.nom != manifeste.brique.nom {
+                return Err(format!(
+                    "une brique ne change pas de nom (`{}`)",
+                    manifeste.brique.nom
+                ));
+            }
+            if nouveau.harnais.is_some() {
+                return Err("une brique ne se donne pas de harnais".into());
+            }
             if nouveau.droits != manifeste.droits {
                 return Err("une brique ne peut pas modifier ses propres droits ; un humain les accorde (Constitution, règle 4)".into());
             }
-            if nouveau.brique.genre == al_core::Genre::Noyau {
-                return Err("une brique ne peut pas se déclarer noyau".into());
+            if matches!(
+                nouveau.brique.genre,
+                al_core::Genre::Noyau | al_core::Genre::Agent
+            ) {
+                return Err("une brique ne peut pas se déclarer noyau ni agent".into());
             }
         }
         std::fs::create_dir_all(cible.parent().expect("un fichier a un dossier parent"))

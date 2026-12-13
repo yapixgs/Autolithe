@@ -16,6 +16,7 @@ pub struct Manifest {
     pub brique: Identite,
     pub contrat: Option<Contrat>,
     pub execution: Option<Execution>,
+    pub harnais: Option<Harnais>,
     pub topics: Topics,
     pub droits: Droits,
     pub etapes: Etapes,
@@ -87,6 +88,28 @@ pub struct Execution {
     pub carburant_millions: u64,
     /// Plafond de temps réel, en secondes (une brique qui attend ne brûle pas de carburant).
     pub duree_max_s: u32,
+}
+
+/// Le harnais d'un agent IA (genre `agent`) : son rôle, son modèle, ses
+/// consignes, les outils de l'atelier qu'il a le droit d'utiliser et la forme
+/// obligatoire de son résultat. Un agent se réveille sur les topics qu'il écoute.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Harnais {
+    /// Rôle, en une phrase (`architecte : découpe une intention en tâches`).
+    pub role: String,
+    /// Profil de modèle, défini dans `modeles.toml` à la racine du système.
+    pub modele: String,
+    /// Fichier Markdown des consignes (le message système), relatif à la brique.
+    pub consignes: PathBuf,
+    /// Outils de l'atelier autorisés. `<brique>__*` autorise les fonctions d'une
+    /// brique, `*__*` celles de toutes les briques.
+    pub outils: Vec<String>,
+    /// Schéma JSON du résultat, relatif à la brique : l'agent ne peut rendre
+    /// qu'une valeur conforme.
+    pub sortie: PathBuf,
+    /// Nombre maximal d'échanges avec le modèle avant abandon.
+    pub tours_max: u32,
 }
 
 /// Les topics publiés et écoutés sur le bus d'événements.

@@ -1,0 +1,161 @@
+//! L'orchestrateur : une intention devient un plan, puis des tâches, chacune
+//! confiée à l'agent qui écoute son topic et vérifiée par le noyau.
+
+use al_atelier::{Atelier, publier};
+use al_core::{Genre, Topic};
+use serde_json::{Value, json};
+
+use crate::agent::{self, Agent};
+use crate::modele::Modele;
+
+/// Nombre d'essais d'une tâche avant de l'abandonner.
+pub const ESSAIS: usize = 3;
+
+/// Fournit le modèle de chaque agent (selon son profil `harnais.modele`).
+pub trait Fabrique {
+    fn modele(&mut self, agent: &Agent) -> Result<Box<dyn Modele>, String>;
+}
+
+/// Les agents autorisés par le noyau (`agents` de `modeles.toml`). Une brique
+/// de genre agent qui n'est pas dans la liste n'est jamais réveillée.
+fn agents(atelier: &Atelier, autorises: &[String]) -> Result<Vec<Agent>, String> {
+    autorises
+        .iter()
+        .map(|nom| {
+            let (dossier, m) = atelier.brique(nom)?;
+            if m.brique.genre != Genre::Agent {
+                return Err(format!("`{nom}` n'est pas une brique de genre agent"));
+            }
+            Agent::charger(&dossier, &m)
+        })
+        .collect()
+}
+
+/// L'agent qui écoute `topic`. Deux agents sur le même topic sont une erreur :
+/// on ne choisit pas au hasard qui travaille.
+fn agent_pour<'a>(agents: &'a [Agent], topic: &str) -> Result<&'a Agent, String> {
+    let publie = Topic::publie(topic).expect("topic du noyau valide");
+    let mut ecoutent = agents.iter().filter(|a| {
+        a.manifeste
+            .topics
+            .ecoute
+            .iter()
+            .any(|m| Topic::motif(m).is_ok_and(|m| m.capte(&publie)))
+    });
+    match (ecoutent.next(), ecoutent.next()) {
+        (Some(agent), None) => Ok(agent),
+        (None, _) => Err(format!("aucun agent n'écoute `{topic}`")),
+        (Some(a), Some(b)) => Err(format!(
+            "`{}` et `{}` écoutent tous deux `{topic}`",
+            a.nom, b.nom
+        )),
+    }
+}
+
+fn champ<'a>(tache: &'a Value, nom: &str) -> Result<&'a str, String> {
+    tache[nom]
+        .as_str()
+        .ok_or_else(|| format!("tâche sans champ `{nom}` : {tache}"))
+}
+
+/// Réalise `intention` : l'architecte produit un plan, le développeur réalise
+/// chaque tâche, le noyau vérifie chaque brique touchée. Rend le bilan.
+pub fn demander(
+    atelier: &Atelier,
+    fabrique: &mut dyn Fabrique,
+    agents_autorises: &[String],
+    intention: &str,
+) -> Result<Value, String> {
+    let journal = atelier.journal();
+    let agents = agents(atelier, agents_autorises)?;
+    // Les deux rôles sont résolus avant tout travail.
+    let architecte = agent_pour(&agents, "intention.recue")?;
+    let developpeur = agent_pour(&agents, "tache.assignee")?;
+    publier(
+        journal,
+        "intention.recue",
+        "orchestrateur",
+        &json!({"intention": intention}),
+    )?;
+
+    let plan = agent::executer(
+        atelier,
+        architecte,
+        fabrique.modele(architecte)?.as_mut(),
+        &json!({"intention": intention}),
+    )?;
+    let taches = plan["taches"]
+        .as_array()
+        .ok_or_else(|| format!("plan sans `taches` : {plan}"))?
+        .clone();
+    publier(journal, "plan.produit", &architecte.nom, &plan)?;
+
+    let mut bilan = Vec::new();
+    for tache in &taches {
+        let id = champ(tache, "id")?;
+        let brique = champ(tache, "brique")?;
+        publier(journal, "tache.assignee", "orchestrateur", tache)?;
+        let mut retour = Value::Null;
+        let mut reussie = false;
+        let mut essais = 0;
+        // Une tâche ne vise jamais le noyau ni un agent : leur vérification
+        // passerait sans travail, et ils ne se modifient que par une PR humaine.
+        let interdite = match atelier.brique(brique) {
+            Ok(_) => atelier.brique_modifiable(brique).err(),
+            Err(_) => None,
+        };
+        if let Some(raison) = interdite {
+            retour = json!({"erreur": raison});
+            essais = ESSAIS;
+        }
+        while essais < ESSAIS && !reussie {
+            essais += 1;
+            let mission = json!({"tache": tache, "plan": plan, "retour_de_verification": retour});
+            let mut modele = fabrique.modele(developpeur)?;
+            retour = match agent::executer(atelier, developpeur, modele.as_mut(), &mission) {
+                Err(e) => json!({"erreur": e}),
+                Ok(resultat) if resultat["brique"] != brique => {
+                    json!({"erreur": format!("le résultat porte sur `{}`, la tâche sur `{brique}`", resultat["brique"])})
+                }
+                // Le noyau ne croit pas l'agent sur parole : il vérifie.
+                Ok(resultat) => match atelier.verifier(brique) {
+                    Err(e) => json!({"erreur": e}),
+                    Ok(rapport) if rapport.reussi() => {
+                        reussie = true;
+                        publier(
+                            journal,
+                            "tache.terminee",
+                            "orchestrateur",
+                            &json!({"id": id, "resultat": resultat, "essais": essais}),
+                        )?;
+                        Value::Null
+                    }
+                    Ok(rapport) => serde_json::to_value(&rapport).expect("un rapport se sérialise"),
+                },
+            };
+            if !reussie {
+                publier(
+                    journal,
+                    "tache.reprise",
+                    "orchestrateur",
+                    &json!({"id": id, "essai": essais, "retour": retour}),
+                )?;
+            }
+        }
+        bilan.push(json!({"id": id, "brique": brique, "reussie": reussie, "essais": essais}));
+        if !reussie {
+            publier(
+                journal,
+                "tache.echouee",
+                "orchestrateur",
+                &json!({"id": id, "dernier_retour": retour}),
+            )?;
+            let resultat = json!({"intention": intention, "reussie": false, "taches": bilan});
+            publier(journal, "intention.echouee", "orchestrateur", &resultat)?;
+            return Ok(resultat);
+        }
+    }
+    let resultat = json!({"intention": intention, "reussie": true, "taches": bilan});
+    publier(journal, "intention.realisee", "orchestrateur", &resultat)?;
+    Ok(resultat)
+}

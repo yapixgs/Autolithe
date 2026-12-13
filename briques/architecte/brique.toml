@@ -1,0 +1,28 @@
+[brique]
+nom = "architecte"
+version = "0.1.0"
+genre = "agent"
+description = "Agent architecte : découpe une intention en tâches, une par brique, vérifiables."
+
+[harnais]
+role = "architecte : transforme une intention en plan de tâches"
+modele = "defaut"
+consignes = "consignes.md"
+outils = ["briques_lister", "brique_lister_fichiers", "brique_lire_fichier", "journal_lire"]
+sortie = "sortie.schema.json"
+tours_max = 20
+
+[topics]
+publie = ["plan.produit"]
+ecoute = ["intention.recue"]
+
+[droits]
+fichiers = []
+reseau = []
+secrets = []
+
+[etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = []
+proprete = []
+verification = []

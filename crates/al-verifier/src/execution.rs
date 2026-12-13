@@ -10,6 +10,16 @@ use crate::{Isolation, Probleme};
 /// Plafonds d'un conteneur d'étape.
 const MEMOIRE: &str = "2g";
 const PROCESSUS: &str = "1024";
+/// Variables transmises aux commandes lancées sans conteneur.
+const ENVIRONNEMENT_TRANSMIS: &[&str] = &[
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "LANG",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+];
 /// Où la brique est montée dans le conteneur.
 const MONTAGE: &str = "/brique";
 
@@ -27,7 +37,14 @@ fn commande(
                 .split_first()
                 .expect("commande vide refusée par la conformité");
             let mut c = Command::new(programme);
-            c.args(arguments).current_dir(chemin);
+            // Même sans conteneur, la brique n'hérite pas de l'environnement du
+            // noyau (clés de modèles, jetons…) : seulement le strict nécessaire.
+            c.args(arguments).current_dir(chemin).env_clear();
+            for variable in ENVIRONNEMENT_TRANSMIS {
+                if let Some(valeur) = std::env::var_os(variable) {
+                    c.env(variable, valeur);
+                }
+            }
             c
         }
         Isolation::Conteneur { moteur } => {
