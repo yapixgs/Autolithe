@@ -31,6 +31,10 @@ pub struct Identite {
     /// Version `SemVer`. Un contrat cassé impose une nouvelle version majeure.
     pub version: semver::Version,
     pub genre: Genre,
+    /// Le gabarit dont la brique suit la forme (`outil-rust`). Obligatoire pour
+    /// les genres qui contiennent du code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gabarit: Option<String>,
     /// Une phrase : ce que fait la brique.
     pub description: String,
 }

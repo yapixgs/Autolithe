@@ -82,6 +82,9 @@ pub struct Options {
     /// conformité est contrôlée et les autres étapes sont `sautee`.
     pub executer: bool,
     pub isolation: Isolation,
+    /// Le dossier des gabarits du noyau. Sans lui, une brique qui déclare un
+    /// gabarit est refusée (on ne peut pas vérifier sa forme).
+    pub gabarits: Option<PathBuf>,
 }
 
 /// Où tournent les commandes d'une brique.
@@ -99,7 +102,7 @@ pub enum Isolation {
 /// Vérifie la brique du dossier `chemin` et ses sous-briques.
 #[must_use]
 pub fn verifier(chemin: &Path, options: &Options) -> Rapport {
-    let (manifeste, conformite) = conformite::controler(chemin);
+    let (manifeste, conformite) = conformite::controler(chemin, options.gabarits.as_deref());
     let mut etapes = vec![rapport_etape(Etape::Conformite, conformite)];
     // Les commandes d'une brique ne doivent pas réécrire ses manifestes (genre,
     // droits, harnais) : ce serait contourner l'atelier et la Constitution.

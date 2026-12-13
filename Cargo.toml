@@ -13,6 +13,7 @@ rust-version = "1.90"
 [workspace.dependencies]
 al-atelier = { path = "crates/al-atelier" }
 al-core = { path = "crates/al-core" }
+al-gabarit = { path = "crates/al-gabarit" }
 al-harnais = { path = "crates/al-harnais" }
 al-verifier = { path = "crates/al-verifier" }
 al-runtime = { path = "crates/al-runtime" }
@@ -30,6 +31,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 thiserror = "2"
+tree-sitter = "0.27"
+tree-sitter-rust = "0.24"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
 toml = "1"
 ureq = { version = "3", features = ["json"] }

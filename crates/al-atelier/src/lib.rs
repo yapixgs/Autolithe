@@ -43,6 +43,8 @@ pub struct Atelier {
     racine: PathBuf,
     journal: Journal,
     isolation: al_verifier::Isolation,
+    /// `<racine>/gabarits`, s'il existe.
+    gabarits: Option<PathBuf>,
 }
 
 /// Publie le rapport d'une vérification : `brique.verifiee` ou `brique.refusee`.
@@ -124,11 +126,27 @@ fn schema(proprietes: &Value, requis: &[&str]) -> Value {
 impl Atelier {
     #[must_use]
     pub fn new(racine: PathBuf, journal: Journal, isolation: al_verifier::Isolation) -> Self {
+        let gabarits = Some(racine.join(al_gabarit::DOSSIER)).filter(|g| g.is_dir());
         Self {
             racine,
             journal,
             isolation,
+            gabarits,
         }
+    }
+
+    fn options(&self) -> al_verifier::Options {
+        al_verifier::Options {
+            executer: true,
+            isolation: self.isolation.clone(),
+            gabarits: self.gabarits.clone(),
+        }
+    }
+
+    fn gabarits(&self) -> Result<&Path, String> {
+        self.gabarits
+            .as_deref()
+            .ok_or_else(|| format!("pas de dossier `{}` à la racine", al_gabarit::DOSSIER))
     }
 
     #[must_use]
@@ -223,13 +241,7 @@ impl Atelier {
     /// et publie le résultat.
     pub fn verifier(&self, nom: &str) -> Result<al_verifier::Rapport, String> {
         let (dossier, _) = self.brique(nom)?;
-        let rapport = al_verifier::verifier(
-            &dossier,
-            &al_verifier::Options {
-                executer: true,
-                isolation: self.isolation.clone(),
-            },
-        );
+        let rapport = al_verifier::verifier(&dossier, &self.options());
         publier_verification(&self.journal, &rapport)?;
         Ok(rapport)
     }
@@ -255,6 +267,7 @@ impl Atelier {
             }
             "brique_lister_fichiers" => lecture(self.lister_fichiers(chaine(args, "brique")?)?),
             "journal_lire" => lecture(self.journal_lire(args)?),
+            "gabarits_lister" => lecture(self.gabarits_lister()?),
             "besoin_publier" => {
                 publier(
                     &self.journal,
@@ -265,13 +278,14 @@ impl Atelier {
                 lecture(json!("besoin publié sur besoin.capacite"))
             }
             "brique_creer" => {
-                let dossier = nouveau::creer(&self.racine, chaine(args, "nom")?)?;
                 let nom = chaine(args, "nom")?;
+                let gabarit = chaine(args, "gabarit")?;
+                let dossier = nouveau::creer(&self.racine, self.gabarits()?, gabarit, nom)?;
                 publier(
                     &self.journal,
                     "brique.creee",
                     nom,
-                    &json!({"chemin": dossier}),
+                    &json!({"chemin": dossier, "gabarit": gabarit}),
                 )?;
                 ecriture(json!(format!("brique créée dans {}", dossier.display())))
             }
@@ -309,6 +323,75 @@ impl Atelier {
                 )?)
             }
         }
+    }
+
+    /// Une écriture doit respecter le gabarit de la brique : seulement ses
+    /// fichiers, jamais un fichier imposé, et un manifeste dont les parties
+    /// imposées ne changent pas.
+    fn respecter_gabarit(
+        &self,
+        nom_gabarit: &str,
+        brique: &str,
+        chemin: &str,
+        contenu: &str,
+    ) -> Result<(), String> {
+        let g = al_gabarit::Gabarit::charger(self.gabarits()?, nom_gabarit)?;
+        match g.mode(chemin) {
+            None => Err(format!(
+                "`{chemin}` ne fait pas partie du gabarit `{nom_gabarit}` : fichiers permis {:?}",
+                g.fichiers.keys().collect::<Vec<_>>()
+            )),
+            Some(al_gabarit::Mode::Fixe) => Err(format!(
+                "`{chemin}` est imposé par le gabarit `{nom_gabarit}`"
+            )),
+            Some(al_gabarit::Mode::Manifeste) => {
+                let nouveau = Manifest::depuis_texte(contenu)
+                    .map_err(|e| format!("brique.toml invalide : {e}"))?;
+                let attendu = g
+                    .rendre(brique)?
+                    .into_iter()
+                    .find(|(f, _)| f == MANIFEST_FILE)
+                    .map(|(_, c)| c)
+                    .expect("le gabarit a un manifeste");
+                let ecarts = g.verifier_manifeste(&nouveau, &attendu);
+                if ecarts.is_empty() {
+                    Ok(())
+                } else {
+                    Err(ecarts
+                        .into_iter()
+                        .map(|e| e.message)
+                        .collect::<Vec<_>>()
+                        .join(" ; "))
+                }
+            }
+            Some(al_gabarit::Mode::Libre | al_gabarit::Mode::Structure) => Ok(()),
+        }
+    }
+
+    fn gabarits_lister(&self) -> Result<Value, String> {
+        let gabarits = al_gabarit::Gabarit::lister(self.gabarits()?)?;
+        Ok(Value::Array(
+            gabarits
+                .into_iter()
+                .map(|g| {
+                    let fichiers: serde_json::Map<String, Value> = g
+                        .fichiers
+                        .iter()
+                        .map(|(chemin, mode)| {
+                            (chemin.clone(), json!(format!("{mode:?}").to_lowercase()))
+                        })
+                        .collect();
+                    json!({
+                        "nom": g.nom,
+                        "version": g.version.to_string(),
+                        "genre": g.genre.to_string(),
+                        "description": g.description,
+                        "structure": g.structure,
+                        "fichiers": fichiers,
+                    })
+                })
+                .collect(),
+        ))
     }
 
     fn lister(&self) -> Value {
@@ -374,6 +457,9 @@ impl Atelier {
             && Path::new(chemin) != Path::new(MANIFEST_FILE)
         {
             return Err("une brique ne crée pas de sous-brique : c'est à l'architecte de prévoir une brique à part".into());
+        }
+        if let Some(nom_gabarit) = &manifeste.brique.gabarit {
+            self.respecter_gabarit(nom_gabarit, &manifeste.brique.nom, chemin, contenu)?;
         }
         if Path::new(chemin) == Path::new(MANIFEST_FILE) {
             let nouveau: Manifest = Manifest::depuis_texte(contenu)
@@ -508,9 +594,17 @@ fn outils_fixes() -> Vec<Outil> {
             ),
         ),
         outil(
+            "gabarits_lister",
+            "Liste les gabarits : pour chacun, le genre de brique, ses fichiers et leur mode (manifeste, fixe, libre, structure).",
+            schema(&json!({}), &[]),
+        ),
+        outil(
             "brique_creer",
-            "Crée une nouvelle brique conforme (brique.toml, wit/, README.md) dans briques/<nom>. Nom en kebab-case.",
-            schema(&json!({"nom": {"type": "string"}}), &["nom"]),
+            "Crée une nouvelle brique dans briques/<nom> à partir d'un gabarit : elle est conforme dès sa création. Nom en kebab-case.",
+            schema(
+                &json!({"nom": {"type": "string"}, "gabarit": {"type": "string"}}),
+                &["nom", "gabarit"],
+            ),
         ),
         outil(
             "brique_ecrire_fichier",

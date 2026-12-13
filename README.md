@@ -32,7 +32,7 @@ La règle d'or est dans la [Constitution](CONSTITUTION.md).
 cargo build
 podman build -t localhost/autolithe-rust:1.100.1 environnements/rust   # l'environnement isolé des briques
 ./target/debug/al verifier .          # le dépôt se vérifie lui-même, étapes isolées
-./target/debug/al nouveau ma-brique   # crée briques/ma-brique, déjà conforme
+./target/debug/al nouveau ma-brique --gabarit outil-rust   # née de son gabarit, déjà conforme
 ./target/debug/al schema              # schéma JSON de brique.toml
 ./target/debug/al run briques/bonjour saluer '{"qui": {"nom": "Yann", "langue": "fr"}}'
 ./target/debug/al journal             # les derniers événements
@@ -46,6 +46,8 @@ podman build -t localhost/autolithe-rust:1.100.1 environnements/rust   # l'envir
 - [La vision](docs/vision.md) : un format unique et fractal, des agents à tâche unique relus par
   un comité, le projet portable en `.bloc`, studio et production sur un même noyau, l'auto-réparation.
 - [L'architecture](docs/architecture.md) : les couches, ce qui existe et ce qui reste à construire.
+- [Les gabarits](docs/gabarits.md) : la forme imposée d'une brique, jusque dans l'ordre du code.
+- [Le harnais](docs/harnais.md) et [l'atelier](docs/atelier.md) : les agents et leurs outils.
 - [La feuille de route](docs/feuille-de-route.md) : on construit la base à la main (J0 → J5),
   ensuite la base construit le reste.
 

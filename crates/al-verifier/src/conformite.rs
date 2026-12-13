@@ -31,7 +31,10 @@ fn probleme(code: &'static str, message: impl Into<String>) -> Probleme {
 
 /// Contrôle la conformité. Rend le manifeste s'il a pu être lu, même si
 /// d'autres règles échouent, pour que le rapport porte le nom de la brique.
-pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
+pub(crate) fn controler(
+    chemin: &Path,
+    gabarits: Option<&Path>,
+) -> (Option<Manifest>, Vec<Probleme>) {
     let manifeste = match Manifest::charger(chemin) {
         Ok(m) => m,
         Err(e) => return (None, vec![probleme("C001", e.to_string())]),
@@ -114,6 +117,8 @@ pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
         (None, _) => {}
     }
 
+    problemes.extend(controler_gabarit(chemin, &manifeste, gabarits));
+
     let sans_code = identite.genre == Genre::Agent;
     if !sans_code
         && (manifeste.etapes.proprete.is_empty() || manifeste.etapes.verification.is_empty())
@@ -138,6 +143,46 @@ pub(crate) fn controler(chemin: &Path) -> (Option<Manifest>, Vec<Probleme>) {
     }
 
     (Some(manifeste), problemes)
+}
+
+/// Genres dont la forme est fixée par un gabarit.
+const GENRES_A_GABARIT: &[Genre] = &[Genre::Outil];
+
+/// La forme de la brique : son gabarit, s'il en faut un, et le respect de ce
+/// gabarit (fichiers, parties imposées du manifeste, structure du code).
+fn controler_gabarit(
+    chemin: &Path,
+    manifeste: &Manifest,
+    gabarits: Option<&Path>,
+) -> Vec<Probleme> {
+    let genre = manifeste.brique.genre;
+    let Some(nom) = &manifeste.brique.gabarit else {
+        return if GENRES_A_GABARIT.contains(&genre) {
+            vec![probleme(
+                "C014",
+                format!("une brique de genre `{genre}` déclare son `gabarit`"),
+            )]
+        } else {
+            vec![]
+        };
+    };
+    let Some(gabarits) = gabarits else {
+        return vec![probleme(
+            "C014",
+            format!("gabarit `{nom}` : dossier des gabarits du noyau introuvable"),
+        )];
+    };
+    match al_gabarit::Gabarit::charger(gabarits, nom) {
+        Err(e) => vec![probleme("C014", e)],
+        Ok(g) => g
+            .verifier(chemin, manifeste)
+            .into_iter()
+            .map(|e| Probleme {
+                code: e.code,
+                message: e.message,
+            })
+            .collect(),
+    }
 }
 
 /// Les consignes et le schéma de sortie existent dans la brique ; le schéma est

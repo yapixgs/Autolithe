@@ -1,0 +1,22 @@
+# Gabarit « outil-rust » : une fonction pure en Rust, compilée en composant WebAssembly.
+# Le gabarit fait partie du noyau : il ne change que par une PR humaine.
+nom = "outil-rust"
+version = "1.0.0"
+genre = "outil"
+description = "Une fonction pure en Rust, compilée en composant WebAssembly (wasm32-wasip2)."
+# Le jeu de règles du noyau qui vérifie la structure des fichiers de mode « structure ».
+structure = "rust-outil"
+
+# Les fichiers de la brique, et seulement eux. Modes :
+#   manifeste : brique.toml ; les parties imposées par le gabarit sont vérifiées
+#   fixe      : contenu imposé ({nom}, {crate} remplacés), vérifié à l'identique
+#   libre     : contenu libre (le contrat, la documentation)
+#   structure : contenu libre dans une structure imposée (règles `structure`)
+[fichiers]
+"brique.toml" = "manifeste"
+"Cargo.toml" = "fixe"
+"Cargo.lock" = "fixe"
+".gitignore" = "fixe"
+"README.md" = "libre"
+"wit/monde.wit" = "libre"
+"src/lib.rs" = "structure"

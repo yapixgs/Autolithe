@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 al-core.workspace = true
+al-gabarit.workspace = true
 al-runtime.workspace = true
 al-store.workspace = true
 al-verifier.workspace = true

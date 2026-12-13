@@ -10,7 +10,7 @@ Format `brique.toml` strict, contrats WIT, topics et journal, boucle conformité
 vérification **isolée en conteneur**, bac à sable WebAssembly, atelier (MCP), harnais d'agents
 (architecte, codeur v0), pupitre web v0, VM d'amorce NixOS.
 
-### J1 — Les gabarits : le format jusque dans le code
+### J1 — Les gabarits : le format jusque dans le code ✅
 - Gabarit du genre `outil` en Rust : arborescence, fichiers, ordre des sections, zones libres.
 - Vérification de la **forme** par l'arbre syntaxique (Tree-sitter), nouvelle règle de conformité.
 - `al nouveau` crée une brique depuis son gabarit ; le codeur ne remplit que les zones libres.

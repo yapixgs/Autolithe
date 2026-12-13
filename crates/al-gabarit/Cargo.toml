@@ -1,0 +1,22 @@
+[package]
+name = "al-gabarit"
+description = "Les gabarits d'Autolithe : la forme imposée d'une brique, jusque dans l'ordre de son code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+al-core.workspace = true
+semver.workspace = true
+serde.workspace = true
+toml.workspace = true
+tree-sitter.workspace = true
+tree-sitter-rust.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

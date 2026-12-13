@@ -99,6 +99,9 @@ enum Commande {
     Nouveau {
         /// Nom de la brique, en kebab-case.
         nom: String,
+        /// Le gabarit dont la brique suit la forme.
+        #[arg(long)]
+        gabarit: String,
         /// Dossier de la brique parente.
         #[arg(long, default_value = ".")]
         dans: PathBuf,
@@ -182,8 +185,9 @@ fn main() -> anyhow::Result<ExitCode> {
             let rapport = al_verifier::verifier(
                 chemin,
                 &al_verifier::Options {
-                    executer: !conformite,
+                    executer: !*conformite,
                     isolation: isolation(&cli.moteur, cli.sans_isolation),
+                    gabarits: al_gabarit::trouver(chemin),
                 },
             );
             if *json {
@@ -253,8 +257,15 @@ fn main() -> anyhow::Result<ExitCode> {
             println!("{}", serde_json::to_string_pretty(&schema)?);
             Ok(ExitCode::SUCCESS)
         }
-        Commande::Nouveau { nom, dans } => {
-            let chemin = al_atelier::nouveau::creer(dans, nom).map_err(|e| anyhow!(e))?;
+        Commande::Nouveau { nom, gabarit, dans } => {
+            let gabarits = al_gabarit::trouver(dans).ok_or_else(|| {
+                anyhow!(
+                    "aucun noyau avec un dossier `gabarits` au-dessus de {}",
+                    dans.display()
+                )
+            })?;
+            let chemin = al_atelier::nouveau::creer(dans, &gabarits, gabarit, nom)
+                .map_err(|e| anyhow!(e))?;
             println!("brique créée : {}", chemin.display());
             Ok(ExitCode::SUCCESS)
         }

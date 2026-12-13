@@ -2,6 +2,7 @@
 nom = "bonjour"
 version = "0.1.0"
 genre = "outil"
+gabarit = "outil-rust"
 description = "Brique d'exemple : salue quelqu'un dans sa langue, et sert de test au noyau."
 
 [contrat]
@@ -28,6 +29,9 @@ environnement = "localhost/autolithe-rust:1.100.1"
 preparation = [["cargo", "fetch", "--locked"]]
 proprete = [
   ["cargo", "fmt", "--check"],
-  ["cargo", "clippy", "--offline", "--target", "wasm32-wasip2", "--", "-D", "warnings"],
+  ["cargo", "clippy", "--offline", "--all-targets", "--", "-D", "warnings"],
 ]
-verification = [["cargo", "build", "--offline", "--release", "--target", "wasm32-wasip2"]]
+verification = [
+  ["cargo", "test", "--offline"],
+  ["cargo", "build", "--offline", "--release", "--target", "wasm32-wasip2"],
+]

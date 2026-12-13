@@ -32,7 +32,7 @@ Studio et production sont **le même noyau** ; seules changent les briques prés
 | `brique.toml` | identité, genre, contrat, exécution, harnais, topics, droits, étapes ; champs inconnus refusés | ✅ |
 | Contrat WIT | les **tuyaux** : entrées et sorties typées, vérifiées avant l'appel | ✅ |
 | Topics | événements `domaine.evenement`, jokers `*` et `>` pour écouter | ✅ |
-| **Gabarits** | par genre et par langage : arborescence imposée, fichiers imposés, **ordre des sections du code**, zones libres à remplir | ⏳ |
+| **Gabarits** | par genre et par langage : arborescence imposée, fichiers imposés, **ordre des sections du code**, zones libres à remplir ; premier : `outil-rust` ([gabarits](gabarits.md)) | ✅ |
 | **Assemblage** | une brique composée déclare ses sous-briques, leurs versions et le branchement des tuyaux | ⏳ |
 | **`.bloc`** | export de la structure d'un projet : arbre de briques, assemblage, configuration, schémas de données ; signé, versionné | ⏳ |
 
@@ -47,7 +47,7 @@ Rien n'entre sans la boucle **conformité → propreté → vérification**.
 | Étape | Contenu | État |
 |---|---|---|
 | Conformité | manifeste, fichiers obligatoires, contrat, topics, droits, harnais | ✅ |
-| **Forme** | respect du gabarit, lu dans l'**arbre syntaxique** du code (Tree-sitter) : sections, ordre, conventions | ⏳ |
+| **Forme** | respect du gabarit, lu dans l'**arbre syntaxique** du code (Tree-sitter) : sections, ordre, conventions | ✅ |
 | Propreté | format, lint (commandes déclarées par la brique) | ✅ |
 | Vérification | tests (commandes déclarées), critères d'acceptation | ✅ |
 | Isolation | chaque commande en conteneur : seul le dossier de la brique, pas de réseau hors préparation, aucun privilège ; une commande qui réécrit un manifeste échoue | ✅ |
@@ -60,7 +60,7 @@ ses **outils autorisés** (liste blanche) et le **schéma imposé de son résult
 | Agent | Tâche unique | Outils | État |
 |---|---|---|---|
 | Architecte | découper une intention en arbre de briques : contrats, gabarits, assemblage, critères | lecture | ✅ (v0) |
-| Codeur | **remplir les zones libres** d'une brique selon son gabarit et son contrat | écriture dans sa brique seulement | ✅ (v0, sans gabarit) |
+| Codeur | **remplir les zones libres** d'une brique selon son gabarit et son contrat (le noyau crée la brique) | écriture dans sa brique, dans le gabarit | ✅ |
 | Relecteur sécurité | failles, droits, secrets, entrées non vérifiées | lecture | ⏳ |
 | Relecteur architecture & format | gabarit, contrat, cohérence avec l'assemblage | lecture | ⏳ |
 | Relecteur tests | couverture, cas limites, critères | lecture, exécution | ⏳ |
