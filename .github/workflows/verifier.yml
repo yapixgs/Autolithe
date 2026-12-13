@@ -2,13 +2,20 @@ name: verifier
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
   verifier:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Le dépôt est en SHA-256 : actions/checkout ne sait pas encore le récupérer.
+      - name: Récupérer le dépôt (SHA-256)
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch --quiet --depth=1 origin "$GITHUB_SHA"
+          git checkout --quiet FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
