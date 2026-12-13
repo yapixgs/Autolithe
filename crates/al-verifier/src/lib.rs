@@ -63,10 +63,13 @@ pub struct Rapport {
 }
 
 impl Rapport {
-    /// La brique et toutes ses sous-briques passent-elles toutes les étapes ?
+    /// Aucune étape n'a échoué, ni ici ni dans les sous-briques. Une étape
+    /// sautée parce qu'elle n'était pas demandée (`executer: false`) ne compte
+    /// pas comme un échec ; après un échec, les étapes suivantes sont sautées
+    /// mais l'échec, lui, est bien là.
     #[must_use]
     pub fn reussi(&self) -> bool {
-        self.etapes.iter().all(|e| e.statut == Statut::Reussie)
+        self.etapes.iter().all(|e| e.statut != Statut::Echouee)
             && self.sous_briques.iter().all(Rapport::reussi)
     }
 }

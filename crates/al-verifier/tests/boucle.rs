@@ -153,6 +153,10 @@ fn sans_execution_les_commandes_sont_sautees() {
         statuts(&r),
         [Statut::Reussie, Statut::Sautee, Statut::Sautee]
     );
+    assert!(
+        r.reussi(),
+        "seule la conformité est demandée, et elle passe"
+    );
 }
 
 #[test]
