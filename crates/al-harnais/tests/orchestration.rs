@@ -99,11 +99,46 @@ proprete = [["true"]]
 verification = [["true"]]
 "#;
 
+/// Un gabarit d'essai : un outil sans code (étapes `true`), pour tester vite.
+fn gabarit_d_essai(racine: &std::path::Path) {
+    let g = racine.join("gabarits/essai");
+    let fichiers = [
+        (
+            "gabarit.toml",
+            "nom = \"essai\"\nversion = \"1.0.0\"\ngenre = \"outil\"\ndescription = \"Essai.\"\nstructure = \"rust-outil\"\n\n[fichiers]\n\"brique.toml\" = \"manifeste\"\n\"README.md\" = \"libre\"\n\"wit/monde.wit\" = \"libre\"\n\".gitignore\" = \"fixe\"\n\"src/lib.rs\" = \"structure\"\n",
+        ),
+        (
+            "modele/brique.toml",
+            "[brique]\nnom = \"{nom}\"\nversion = \"0.1.0\"\ngenre = \"outil\"\ngabarit = \"essai\"\ndescription = \"Essai.\"\n\n[contrat]\nwit = \"wit\"\nmonde = \"{nom}\"\n\n[topics]\npublie = []\necoute = []\n\n[droits]\nfichiers = []\nreseau = []\nsecrets = []\n\n[etapes]\nenvironnement = \"localhost/autolithe-rust:1.100.1\"\npreparation = []\nproprete = [[\"true\"]]\nverification = [[\"true\"]]\n",
+        ),
+        ("modele/README.md", "# {nom}\n"),
+        ("modele/.gitignore", "target/\n"),
+        (
+            "modele/wit/monde.wit",
+            "package essai:{crate}@0.1.0;\n\nworld {nom} {\n  export executer: func(entree: string) -> string;\n}\n",
+        ),
+    ];
+    let lib = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../gabarits/outil-rust/modele/src/lib.rs"),
+    )
+    .unwrap();
+    for (chemin, contenu) in fichiers
+        .into_iter()
+        .chain([("modele/src/lib.rs", lib.as_str())])
+    {
+        let f = g.join(chemin);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, contenu).unwrap();
+    }
+}
+
 /// Une racine avec un noyau d'essai et les vrais agents du dépôt.
 fn racine() -> (tempfile::TempDir, Atelier) {
     let d = tempfile::tempdir().unwrap();
     std::fs::write(d.path().join("brique.toml"), NOYAU).unwrap();
     std::fs::write(d.path().join("README.md"), "# noyau\n").unwrap();
+    gabarit_d_essai(d.path());
     let depot = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../briques");
     for agent in ["architecte", "developpeur"] {
         let cible = d.path().join("briques").join(agent);
@@ -133,6 +168,7 @@ fn plan(brique: &str) -> Value {
             "id": "T1",
             "titre": "Créer la brique",
             "brique": brique,
+            "gabarit": "essai",
             "description": "Créer la brique et la documenter.",
             "contrat": "world notes { export executer: func(entree: string) -> result<string, string>; }",
             "criteres": ["brique_verifier réussit"],
@@ -167,7 +203,6 @@ fn intention_realisee() {
     let vus_dev = modeles.script(
         "developpeur",
         vec![
-            appel("brique_creer", json!({"nom": "notes"})),
             appel(
                 "brique_ecrire_fichier",
                 json!({"brique": "notes", "chemin": "README.md", "contenu": "# notes\n\nDes notes.\n"}),
@@ -210,6 +245,7 @@ fn intention_realisee() {
             "briques_lister",
             "brique_lister_fichiers",
             "brique_lire_fichier",
+            "gabarits_lister",
             "journal_lire",
             "rendre"
         ]
@@ -236,7 +272,6 @@ fn intention_realisee() {
             "plan.produit",
             "tache.assignee",
             "agent.demarre",
-            "agent.action",
             "agent.action",
             "agent.termine",
             "tache.terminee",
@@ -276,7 +311,7 @@ fn une_tache_qui_ne_passe_pas_la_verification_echoue_apres_trois_essais() {
     modeles.script("architecte", vec![rendre(&plan("cassee"))]);
     // Le développeur casse la brique (un manifeste sans README) et prétend avoir réussi :
     // le noyau vérifie lui-même et ne le croit pas.
-    let mut reponses = vec![appel("brique_creer", json!({"nom": "cassee"}))];
+    let mut reponses = vec![];
     for _ in 0..3 {
         reponses.push(appel(
             "brique_ecrire_fichier",
@@ -337,7 +372,7 @@ fn un_resultat_sur_une_autre_brique_ne_compte_pas() {
     let (_d, atelier) = racine();
     let mut modeles = Modeles::default();
     modeles.script("architecte", vec![rendre(&plan("notes"))]);
-    let mut reponses = vec![appel("brique_creer", json!({"nom": "notes"}))];
+    let mut reponses = vec![];
     reponses.extend((0..3).map(|_| rendre(&rendu_dev("autre"))));
     modeles.script("developpeur", reponses);
     let bilan = demander(&atelier, &mut modeles, &autorises(), "x").unwrap();
@@ -361,13 +396,7 @@ fn seuls_les_agents_autorises_travaillent_et_un_seul_par_topic() {
 
     let mut modeles = Modeles::default();
     modeles.script("architecte", vec![rendre(&plan("notes"))]);
-    modeles.script(
-        "developpeur",
-        vec![
-            appel("brique_creer", json!({"nom": "notes"})),
-            rendre(&rendu_dev("notes")),
-        ],
-    );
+    modeles.script("developpeur", vec![rendre(&rendu_dev("notes"))]);
     // Non autorisé : il est ignoré.
     let bilan = demander(&atelier, &mut modeles, &autorises(), "x").unwrap();
     assert_eq!(bilan["reussie"], true, "{bilan}");
@@ -377,4 +406,64 @@ fn seuls_les_agents_autorises_travaillent_et_un_seul_par_topic() {
     avec_faux.push("aaa".into());
     let e = demander(&atelier, &mut modeles, &avec_faux, "x").unwrap_err();
     assert!(e.contains("écoutent tous deux"), "{e}");
+}
+
+/// J1 : le codeur range mal son code ; le noyau refuse la forme et dit où ;
+/// le codeur corrige ; la brique est acceptée.
+#[test]
+fn un_code_mal_range_est_refuse_puis_corrige() {
+    let (d, atelier) = racine();
+    let mut modeles = Modeles::default();
+    modeles.script("architecte", vec![rendre(&plan("notes"))]);
+    let lib = |code: &str| {
+        appel(
+            "brique_ecrire_fichier",
+            json!({"brique": "notes", "chemin": "src/lib.rs", "contenu": code}),
+        )
+    };
+    let bien = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gabarits/outil-rust/modele/src/lib.rs"),
+    )
+    .unwrap()
+    .replace("{nom}", "notes");
+    // La logique écrite avant l'implémentation du contrat.
+    let logique = bien
+        .split("/// À écrire : la logique")
+        .nth(1)
+        .unwrap()
+        .split("#[cfg(test)]")
+        .next()
+        .unwrap();
+    let mal = bien
+        .replace(&format!("/// À écrire : la logique{logique}"), "")
+        .replace(
+            "/// La brique",
+            &format!("/// À écrire : la logique{logique}/// La brique"),
+        );
+    let vus = modeles.script(
+        "developpeur",
+        vec![
+            lib(&mal),
+            rendre(&rendu_dev("notes")),
+            lib(&bien),
+            rendre(&rendu_dev("notes")),
+        ],
+    );
+
+    let bilan = demander(&atelier, &mut modeles, &autorises(), "x").unwrap();
+    assert_eq!(bilan["reussie"], true, "{bilan}");
+    assert_eq!(bilan["taches"][0]["essais"], 2);
+    // Le 2e essai a reçu le rapport : le code F011 et la ligne en cause.
+    let vus = vus.borrow();
+    let mission = &vus
+        .iter()
+        .find(|(m, _)| m[1].contenu.contains("F011"))
+        .expect("rapport renvoyé")
+        .0[1]
+        .contenu;
+    assert!(mission.contains("src/lib.rs:"), "{mission}");
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("briques/notes/src/lib.rs")).unwrap(),
+        bien
+    );
 }

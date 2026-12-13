@@ -100,9 +100,21 @@ pub fn demander(
         let mut essais = 0;
         // Une tâche ne vise jamais le noyau ni un agent : leur vérification
         // passerait sans travail, et ils ne se modifient que par une PR humaine.
+        // La brique naît de son gabarit, créée par le noyau : le codeur ne
+        // choisit jamais la forme, il remplit l'intérieur.
+        let gabarit = champ(tache, "gabarit")?;
         let interdite = match atelier.brique(brique) {
-            Ok(_) => atelier.brique_modifiable(brique).err(),
-            Err(_) => None,
+            Ok((_, m)) => atelier.brique_modifiable(brique).err().or_else(|| {
+                (m.brique.gabarit.as_deref() != Some(gabarit)).then(|| {
+                    format!(
+                        "la brique `{brique}` suit le gabarit {:?}, pas `{gabarit}`",
+                        m.brique.gabarit
+                    )
+                })
+            }),
+            Err(_) => atelier
+                .appeler("brique_creer", &json!({"nom": brique, "gabarit": gabarit}))
+                .err(),
         };
         if let Some(raison) = interdite {
             retour = json!({"erreur": raison});

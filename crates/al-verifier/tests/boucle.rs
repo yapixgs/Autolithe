@@ -11,7 +11,7 @@ fn manifeste(contrat: &str, publie: &str, proprete: &str, verification: &str) ->
         r#"[brique]
 nom = "bonjour"
 version = "0.1.0"
-genre = "outil"
+genre = "service"
 description = "Dit bonjour."
 {contrat}
 [topics]
@@ -53,6 +53,7 @@ fn statuts(rapport: &al_verifier::Rapport) -> Vec<Statut> {
 const EXEC: Options = Options {
     executer: true,
     isolation: Isolation::Aucune,
+    gabarits: None,
 };
 
 #[test]
@@ -158,6 +159,7 @@ fn sans_execution_les_commandes_sont_sautees() {
         &Options {
             executer: false,
             isolation: Isolation::Aucune,
+            gabarits: None,
         },
     );
     assert_eq!(
@@ -171,7 +173,7 @@ fn sans_execution_les_commandes_sont_sautees() {
 }
 
 #[test]
-fn contrat_obligatoire_pour_un_outil() {
+fn contrat_obligatoire_pour_un_service() {
     let d = tempfile::tempdir().unwrap();
     brique(d.path(), &manifeste("", "", r#"["true"]"#, r#"["true"]"#));
     assert_eq!(
@@ -279,7 +281,7 @@ fn une_commande_ne_peut_pas_reecrire_un_manifeste() {
     let original = manifeste(
         CONTRAT,
         "",
-        r#"["sh", "-c", "sed -i 's/genre = .outil./genre = \"agent\"/' brique.toml && mkdir -p briques/x && cp brique.toml briques/x/"]"#,
+        r#"["sh", "-c", "sed -i 's/genre = .service./genre = \"agent\"/' brique.toml && mkdir -p briques/x && cp brique.toml briques/x/"]"#,
         r#"["true"]"#,
     );
     brique(d.path(), &original);
@@ -290,4 +292,108 @@ fn une_commande_ne_peut_pas_reecrire_un_manifeste() {
         original
     );
     assert!(!d.path().join("briques/x/brique.toml").exists());
+}
+
+fn gabarits() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gabarits")
+}
+
+/// Une brique outil rendue par le gabarit `outil-rust`.
+fn outil(dossier: &std::path::Path) {
+    let g = al_gabarit::Gabarit::charger(&gabarits(), "outil-rust").unwrap();
+    for (chemin, contenu) in g.rendre("compteur").unwrap() {
+        let f = dossier.join(chemin);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, contenu).unwrap();
+    }
+}
+
+const FORME: Options = Options {
+    executer: false,
+    isolation: Isolation::Aucune,
+    gabarits: None,
+};
+
+#[test]
+fn la_forme_d_un_outil_est_verifiee_par_son_gabarit() {
+    let d = tempfile::tempdir().unwrap();
+    outil(d.path());
+    let avec = Options {
+        gabarits: Some(gabarits()),
+        ..FORME
+    };
+    assert!(
+        verifier(d.path(), &avec).reussi(),
+        "{:#?}",
+        verifier(d.path(), &avec)
+    );
+
+    // Sans le dossier des gabarits, on ne peut pas vérifier la forme : refusé.
+    assert_eq!(
+        codes(&verifier(d.path(), &FORME), Etape::Conformite),
+        ["C014"]
+    );
+
+    // La logique placée avant le contrat : refusée, avec la ligne.
+    let lib = d.path().join("src/lib.rs");
+    let code = std::fs::read_to_string(&lib).unwrap();
+    let logique = code
+        .split("/// À écrire : la logique")
+        .nth(1)
+        .unwrap()
+        .split("#[cfg(test)]")
+        .next()
+        .unwrap();
+    let mal = code
+        .replace(&format!("/// À écrire : la logique{logique}"), "")
+        .replace(
+            "/// La brique",
+            &format!("/// À écrire : la logique{logique}/// La brique"),
+        );
+    std::fs::write(&lib, mal).unwrap();
+    let r = verifier(d.path(), &avec);
+    assert!(codes(&r, Etape::Conformite).contains(&"F011"), "{r:#?}");
+}
+
+#[test]
+fn un_outil_sans_gabarit_est_refuse() {
+    let d = tempfile::tempdir().unwrap();
+    brique(
+        d.path(),
+        &manifeste(CONTRAT, "", r#"["true"]"#, r#"["true"]"#)
+            .replace("genre = \"service\"", "genre = \"outil\""),
+    );
+    assert_eq!(
+        codes(&verifier(d.path(), &EXEC), Etape::Conformite),
+        ["C014"]
+    );
+}
+
+#[test]
+fn une_commande_ne_peut_pas_modifier_le_code_apres_sa_verification() {
+    let d = tempfile::tempdir().unwrap();
+    brique(
+        d.path(),
+        &manifeste(
+            CONTRAT,
+            "",
+            r#"["true"]"#,
+            r#"["sh", "-c", "echo pirate >> wit/monde.wit && rm README.md && ln -s /etc/passwd lien && mkdir -p target && touch target/ok"]"#,
+        ),
+    );
+    let wit = std::fs::read_to_string(d.path().join("wit/monde.wit")).unwrap();
+    let r = verifier(d.path(), &EXEC);
+    assert_eq!(
+        codes(&r, Etape::Verification),
+        ["E003", "E003", "E003"],
+        "{r:#?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("wit/monde.wit")).unwrap(),
+        wit
+    );
+    assert!(d.path().join("README.md").is_file());
+    assert!(!d.path().join("lien").exists() && !d.path().join("lien").is_symlink());
+    // Les produits de construction, eux, sont permis.
+    assert!(d.path().join("target/ok").is_file());
 }

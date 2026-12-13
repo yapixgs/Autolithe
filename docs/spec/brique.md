@@ -21,6 +21,7 @@ Toutes les sections sont obligatoires ; `[contrat]` est facultatif pour les genr
 nom = "resume-texte"        # kebab-case, unique
 version = "1.2.0"           # SemVer ; contrat cassé => version majeure
 genre = "outil"             # noyau | outil | agent | service | traduction | infra
+gabarit = "outil-rust"      # la forme imposée (obligatoire pour un outil) : voir ../gabarits.md
 description = "Résume un texte en trois phrases."
 
 [contrat]                   # les tuyaux : un monde WIT
@@ -94,9 +95,10 @@ vérifiées récursivement. `--json` donne un rapport lisible par les agents.
 | C011 | `etapes.environnement` vide |
 | C012 | genre `agent` sans `[harnais]`, ou `[harnais]` sur un autre genre |
 | C013 | harnais : consignes ou sortie introuvables, schéma de sortie invalide, `tours_max` nul |
+| C014 | outil sans `gabarit`, gabarit inconnu ou introuvable ; écarts au gabarit : codes F0xx, voir [les gabarits](../gabarits.md) |
 | E001 | une commande d'étape n'a pas pu démarrer |
 | E002 | une commande d'étape a échoué |
-| E003 | une commande d'étape a modifié ou créé un `brique.toml` (remis tel quel) |
+| E003 | une commande d'étape a modifié, créé ou supprimé un fichier de la brique hors `target/` (remis tel quel) |
 
 ## Exécution : `al run`
 

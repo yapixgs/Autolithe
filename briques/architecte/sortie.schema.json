@@ -13,11 +13,12 @@
           "id": {"type": "string", "pattern": "^T[0-9]+$"},
           "titre": {"type": "string"},
           "brique": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
+          "gabarit": {"type": "string", "description": "Le gabarit de la brique (gabarits_lister)."},
           "description": {"type": "string"},
           "contrat": {"type": "string", "description": "Le monde WIT attendu."},
           "criteres": {"type": "array", "minItems": 1, "items": {"type": "string"}}
         },
-        "required": ["id", "titre", "brique", "description", "contrat", "criteres"],
+        "required": ["id", "titre", "brique", "gabarit", "description", "contrat", "criteres"],
         "additionalProperties": false
       }
     },

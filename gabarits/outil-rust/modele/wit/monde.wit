@@ -1,0 +1,6 @@
+package autolithe:{nom}@0.1.0;
+
+world {nom} {
+  /// À écrire : le contrat de la brique.
+  export executer: func(entree: string) -> result<string, string>;
+}

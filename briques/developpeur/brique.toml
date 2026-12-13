@@ -2,17 +2,17 @@
 nom = "developpeur"
 version = "0.1.0"
 genre = "agent"
-description = "Agent développeur : réalise une tâche du plan dans une brique, jusqu'à ce qu'elle passe la vérification."
+description = "Agent codeur : remplit l'intérieur d'une brique selon son gabarit et son contrat, jusqu'à ce qu'elle passe la vérification."
 
 [harnais]
-role = "développeur : réalise une tâche dans une brique"
+role = "codeur : remplit les zones libres d'une brique, selon son gabarit"
 modele = "defaut"
 consignes = "consignes.md"
 outils = [
   "briques_lister",
   "brique_lister_fichiers",
   "brique_lire_fichier",
-  "brique_creer",
+  "gabarits_lister",
   "brique_ecrire_fichier",
   "brique_verifier",
   "brique_executer",

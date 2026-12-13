@@ -2,6 +2,10 @@
 
 **Le monolithe qui se construit lui-même.**
 
+Un système neuf qui rassemble les meilleurs outils existants dans un seul format de brique, où
+des agents IA spécialisés construisent, relisent et réparent des projets de façon autonome, du
+studio jusqu'à la production, à toutes les échelles.
+
 Autolithe est un système où tout est une **brique** : une fonction, un agent IA, un
 serveur, une forge, le noyau lui-même. Chaque brique a la même forme, rigide, et un
 contenu libre. Une IA au centre fabrique les briques dont elle a besoin ; le noyau
@@ -28,7 +32,7 @@ La règle d'or est dans la [Constitution](CONSTITUTION.md).
 cargo build
 podman build -t localhost/autolithe-rust:1.100.1 environnements/rust   # l'environnement isolé des briques
 ./target/debug/al verifier .          # le dépôt se vérifie lui-même, étapes isolées
-./target/debug/al nouveau ma-brique   # crée briques/ma-brique, déjà conforme
+./target/debug/al nouveau ma-brique --gabarit outil-rust   # née de son gabarit, déjà conforme
 ./target/debug/al schema              # schéma JSON de brique.toml
 ./target/debug/al run briques/bonjour saluer '{"qui": {"nom": "Yann", "langue": "fr"}}'
 ./target/debug/al journal             # les derniers événements
@@ -37,18 +41,15 @@ podman build -t localhost/autolithe-rust:1.100.1 environnements/rust   # l'envir
 ./target/debug/al pupitre             # l'interface web sur http://127.0.0.1:7878
 ```
 
-## Feuille de route
+## Vision et feuille de route
 
-- [x] **Étape 0** — spécification `brique.toml`, `al verifier`, `al nouveau`, CI auto-vérifiée.
-- [x] **Étape 1** — `al run` : exécuter une brique WebAssembly (wasmtime) avec entrée/sortie
-      typées et capacités accordées ; journal d'événements.
-- [x] **Étape 2a** — l'atelier en MCP : l'IA lit, crée, écrit, vérifie et exécute des briques ;
-      chaque brique construite devient un outil. Voir [docs/atelier.md](docs/atelier.md).
-- [x] **Étape 2b** — le harnais : `al demander "<intention>"`, l'agent architecte découpe, l'agent
-      développeur réalise, le noyau vérifie. Voir [docs/harnais.md](docs/harnais.md).
-- [ ] **Étape 3** — secrets par référence, capacité réseau.
-- [ ] **Étape 4** — briques externes (stockage, forge) : Autolithe s'héberge lui-même,
-      GitHub devient un miroir.
+- [La vision](docs/vision.md) : un format unique et fractal, des agents à tâche unique relus par
+  un comité, le projet portable en `.bloc`, studio et production sur un même noyau, l'auto-réparation.
+- [L'architecture](docs/architecture.md) : les couches, ce qui existe et ce qui reste à construire.
+- [Les gabarits](docs/gabarits.md) : la forme imposée d'une brique, jusque dans l'ordre du code.
+- [Le harnais](docs/harnais.md) et [l'atelier](docs/atelier.md) : les agents et leurs outils.
+- [La feuille de route](docs/feuille-de-route.md) : on construit la base à la main (J0 → J5),
+  ensuite la base construit le reste.
 
 ## Construire avec Nix
 

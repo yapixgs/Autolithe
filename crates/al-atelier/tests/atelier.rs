@@ -28,8 +28,43 @@ proprete = [["true"]]
 verification = [["true"]]
 "#;
 
+/// Un gabarit d'essai : un outil sans code (étapes `true`), pour tester vite.
+fn gabarit_d_essai(racine: &std::path::Path) {
+    let g = racine.join("gabarits/essai");
+    let fichiers = [
+        (
+            "gabarit.toml",
+            "nom = \"essai\"\nversion = \"1.0.0\"\ngenre = \"outil\"\ndescription = \"Essai.\"\nstructure = \"rust-outil\"\n\n[fichiers]\n\"brique.toml\" = \"manifeste\"\n\"README.md\" = \"libre\"\n\"wit/monde.wit\" = \"libre\"\n\".gitignore\" = \"fixe\"\n\"src/lib.rs\" = \"structure\"\n",
+        ),
+        (
+            "modele/brique.toml",
+            "[brique]\nnom = \"{nom}\"\nversion = \"0.1.0\"\ngenre = \"outil\"\ngabarit = \"essai\"\ndescription = \"Essai.\"\n\n[contrat]\nwit = \"wit\"\nmonde = \"{nom}\"\n\n[topics]\npublie = []\necoute = []\n\n[droits]\nfichiers = []\nreseau = []\nsecrets = []\n\n[etapes]\nenvironnement = \"localhost/autolithe-rust:1.100.1\"\npreparation = []\nproprete = [[\"true\"]]\nverification = [[\"true\"]]\n",
+        ),
+        ("modele/README.md", "# {nom}\n"),
+        ("modele/.gitignore", "target/\n"),
+        (
+            "modele/wit/monde.wit",
+            "package essai:{crate}@0.1.0;\n\nworld {nom} {\n  export executer: func(entree: string) -> string;\n}\n",
+        ),
+    ];
+    let lib = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../gabarits/outil-rust/modele/src/lib.rs"),
+    )
+    .unwrap();
+    for (chemin, contenu) in fichiers
+        .into_iter()
+        .chain([("modele/src/lib.rs", lib.as_str())])
+    {
+        let f = g.join(chemin);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, contenu).unwrap();
+    }
+}
+
 fn atelier() -> (tempfile::TempDir, Atelier) {
     let d = tempfile::tempdir().unwrap();
+    gabarit_d_essai(d.path());
     std::fs::write(d.path().join("brique.toml"), NOYAU).unwrap();
     std::fs::write(d.path().join("README.md"), "# noyau\n").unwrap();
     let journal = Journal::ouvrir(&d.path().join("journal.sqlite3")).unwrap();
@@ -51,18 +86,18 @@ fn erreur(atelier: &Atelier, outil: &str, args: &Value) -> String {
 fn creer_ecrire_verifier() {
     let (d, a) = atelier();
     assert!(
-        a.appeler("brique_creer", &json!({"nom": "essai"}))
+        a.appeler("brique_creer", &json!({"nom": "essai", "gabarit": "essai"}))
             .unwrap()
             .modifie
     );
     a.appeler(
         "brique_ecrire_fichier",
-        &json!({"brique": "essai", "chemin": "src/notes.txt", "contenu": "bonjour"}),
+        &json!({"brique": "essai", "chemin": "README.md", "contenu": "# essai\n\nbonjour\n"}),
     )
     .unwrap();
     assert_eq!(
-        std::fs::read_to_string(d.path().join("briques/essai/src/notes.txt")).unwrap(),
-        "bonjour"
+        std::fs::read_to_string(d.path().join("briques/essai/README.md")).unwrap(),
+        "# essai\n\nbonjour\n"
     );
     let rapport = a
         .appeler("brique_verifier", &json!({"brique": "essai"}))
@@ -76,7 +111,13 @@ fn creer_ecrire_verifier() {
         .valeur;
     assert_eq!(
         fichiers,
-        json!(["README.md", "brique.toml", "src/notes.txt", "wit/monde.wit"])
+        json!([
+            ".gitignore",
+            "README.md",
+            "brique.toml",
+            "src/lib.rs",
+            "wit/monde.wit"
+        ])
     );
 
     let noms: Vec<Value> = a
@@ -112,7 +153,8 @@ fn creer_ecrire_verifier() {
 #[test]
 fn la_constitution_est_appliquee() {
     let (d, a) = atelier();
-    a.appeler("brique_creer", &json!({"nom": "essai"})).unwrap();
+    a.appeler("brique_creer", &json!({"nom": "essai", "gabarit": "essai"}))
+        .unwrap();
 
     let e = erreur(
         &a,
@@ -186,8 +228,22 @@ fn la_constitution_est_appliquee() {
     );
     assert!(e.contains("harnais"), "{e}");
 
-    assert!(erreur(&a, "brique_creer", &json!({"nom": "../evasion"})).contains("kebab-case"));
-    assert!(erreur(&a, "brique_creer", &json!({"nom": "essai"})).contains("existe déjà"));
+    assert!(
+        erreur(
+            &a,
+            "brique_creer",
+            &json!({"nom": "../evasion", "gabarit": "essai"})
+        )
+        .contains("kebab-case")
+    );
+    assert!(
+        erreur(
+            &a,
+            "brique_creer",
+            &json!({"nom": "essai", "gabarit": "essai"})
+        )
+        .contains("existe déjà")
+    );
     assert!(erreur(&a, "outil_inconnu", &json!({})).contains("inconnu"));
 }
 
@@ -215,8 +271,8 @@ fn protocole_mcp() {
             json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}}),
             json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
             json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
-            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "brique_creer", "arguments": {"nom": "essai"}}}),
-            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "brique_creer", "arguments": {"nom": "essai"}}}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "brique_creer", "arguments": {"nom": "essai", "gabarit": "essai"}}}),
+            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "brique_creer", "arguments": {"nom": "essai", "gabarit": "essai"}}}),
             json!({"jsonrpc": "2.0", "id": 5, "method": "inexistante"}),
         ],
     );
@@ -232,4 +288,44 @@ fn protocole_mcp() {
     assert_eq!(reponses[3]["method"], "notifications/tools/list_changed");
     assert_eq!(reponses[4]["result"]["isError"], true);
     assert_eq!(reponses[5]["error"]["code"], -32601);
+}
+
+#[test]
+fn l_atelier_fait_respecter_le_gabarit() {
+    let (d, a) = atelier();
+    a.appeler("brique_creer", &json!({"nom": "essai", "gabarit": "essai"}))
+        .unwrap();
+    let ecrire = |chemin: &str, contenu: &str| {
+        a.appeler(
+            "brique_ecrire_fichier",
+            &json!({"brique": "essai", "chemin": chemin, "contenu": contenu}),
+        )
+    };
+    // Un fichier hors du gabarit, un fichier imposé : refusés.
+    assert!(
+        ecrire("src/main.rs", "fn main() {}")
+            .unwrap_err()
+            .contains("ne fait pas partie du gabarit")
+    );
+    assert!(ecrire(".gitignore", "").unwrap_err().contains("imposé"));
+    // Le manifeste : ses parties libres changent, ses étapes non.
+    let manifeste = std::fs::read_to_string(d.path().join("briques/essai/brique.toml")).unwrap();
+    ecrire(
+        "brique.toml",
+        &manifeste.replace("description = \"Essai.\"", "description = \"Un essai.\""),
+    )
+    .unwrap();
+    let affaibli = manifeste.replace(
+        "verification = [[\"true\"]]",
+        "verification = [[\"echo\", \"ok\"]]",
+    );
+    assert!(
+        ecrire("brique.toml", &affaibli)
+            .unwrap_err()
+            .contains("[etapes]")
+    );
+
+    let gabarits = a.appeler("gabarits_lister", &json!({})).unwrap().valeur;
+    assert_eq!(gabarits[0]["nom"], "essai");
+    assert_eq!(gabarits[0]["fichiers"]["README.md"], "libre");
 }

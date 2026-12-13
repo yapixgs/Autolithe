@@ -8,7 +8,7 @@ description = "Agent architecte : découpe une intention en tâches, une par bri
 role = "architecte : transforme une intention en plan de tâches"
 modele = "defaut"
 consignes = "consignes.md"
-outils = ["briques_lister", "brique_lister_fichiers", "brique_lire_fichier", "journal_lire"]
+outils = ["briques_lister", "gabarits_lister", "brique_lister_fichiers", "brique_lire_fichier", "journal_lire"]
 sortie = "sortie.schema.json"
 tours_max = 20
 
