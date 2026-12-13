@@ -46,6 +46,16 @@ cargo build
 - [ ] **Étape 4** — briques externes (stockage, forge) : Autolithe s'héberge lui-même,
       GitHub devient un miroir.
 
+## Construire avec Nix
+
+`nix build` produit le binaire `al`, `nix develop` donne la chaîne Rust exacte (avec la cible
+`wasm32-wasip2`). Nix ne sait pas encore lire un dépôt Git SHA-256 : on construit depuis une copie
+des fichiers suivis.
+
+```sh
+src=$(mktemp -d) && git ls-files -z | xargs -0 cp --parents -t "$src" && nix build "path:$src"
+```
+
 ## Machine d'amorce
 
 [`amorce/`](amorce/) : la VM NixOS sur laquelle Autolithe démarre, entièrement déclarée.
