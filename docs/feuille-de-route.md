@@ -16,6 +16,11 @@ vérification **isolée en conteneur**, bac à sable WebAssembly, atelier (MCP),
 - `al nouveau` crée une brique depuis son gabarit ; le codeur ne remplit que les zones libres.
 - **Démo** : un codeur qui range mal son code est refusé, puis corrige.
 
+### J1b — Le pupitre de niveau 0 et le type `web`
+- Pupitre au style du noyau (orange sombre, néon), accessible derrière la connexion unique.
+- Points d'extension du pupitre et type de brique `extension`.
+- Type `web` et son gabarit ; éditeur du graphe (nœuds = briques, fils = tuyaux et topics).
+
 ### J2 — Le comité de relecture
 - Agents relecteurs : sécurité, architecture & format, tests.
 - Topic `brique.a_relire`, verdicts au format imposé, publication seulement si tous acceptent.
@@ -50,7 +55,6 @@ noyau ; les humains relisent, accordent les droits et valident les changements d
 
 - Briques d'infrastructure : Garage, CloudNativePG, Forgejo (le code s'héberge lui-même, GitHub
   devient un miroir), NATS JetStream, OpenBao, VictoriaMetrics / VictoriaLogs, identité.
-- Le pupitre réécrit en assemblage de briques ; navigation fractale, statistiques, retour dans le
-  temps.
+- Extensions du pupitre : navigation fractale, statistiques, retour dans le temps.
 - Nouveaux gabarits (autres langages, applications web, Android).
 - Nouveaux relecteurs (performance, documentation, accessibilité).

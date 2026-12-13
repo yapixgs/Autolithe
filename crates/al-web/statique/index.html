@@ -3,44 +3,55 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Autolithe — pupitre</title>
+  <title>AUTOLITHE // PUPITRE</title>
   <link rel="stylesheet" href="/pupitre.css">
 </head>
 <body>
+  <div class="trame" aria-hidden="true"></div>
   <header>
-    <div class="marque"><span class="logo">◆</span> Autolithe <small>pupitre</small></div>
+    <div class="marque">
+      <span class="sceau">◆</span>
+      <span class="nom">AUTOLITHE</span>
+      <span class="sous">// NOYAU · PUPITRE NIVEAU 0</span>
+    </div>
     <nav id="fil"></nav>
-    <div class="legende">
-      <span class="g noyau">noyau</span><span class="g outil">outil</span><span class="g agent">agent</span>
-      <span class="g service">service</span><span class="g infra">infra</span>
-      <span class="l contient">contient</span><span class="l topic">topic</span>
+    <div class="etat">
+      <span class="voyant" id="voyant"></span>
+      <span id="etat-texte">ÉTAT : NOMINAL</span>
+      <span class="sep">│</span>
+      <span id="compteurs">—</span>
+      <span class="sep">│</span>
+      <span id="horloge">--:--:-- UTC</span>
     </div>
   </header>
   <main>
-    <section id="carte">
+    <section id="carte" class="cadre">
+      <div class="titre-cadre">GRAPHE DU SYSTÈME <span>briques · tuyaux · topics</span></div>
       <svg id="graphe" role="img" aria-label="Graphe des briques"></svg>
-      <div class="aide">molette : zoom · glisser : déplacer · clic : ouvrir une brique</div>
-    </section>
-    <aside id="detail">
-      <div class="vide">
-        <h2>Le système</h2>
-        <p>Chaque cercle est une <b>brique</b>. Les traits pleins relient une brique à ses
-        sous-briques ; les flèches pointillées sont des <b>topics</b> : une brique publie,
-        une autre écoute.</p>
-        <p>Ouvre une brique pour voir son contrat, ses fonctions (les <b>tuyaux</b>), ses
-        droits, ses fichiers, et lancer la boucle <b>conformité → propreté → vérification</b>.</p>
+      <div class="legende">
+        <span><i class="n0"></i>niveau 0</span>
+        <span><i class="n1"></i>niveau 1</span>
+        <span><i class="ag"></i>agent</span>
+        <span><b class="fil-plein"></b>contient</span>
+        <span><b class="fil-topic"></b>topic</span>
       </div>
+      <div class="aide">MOLETTE : ZOOM · GLISSER : DÉPLACER · CLIC : OUVRIR</div>
+    </section>
+    <aside id="detail" class="cadre">
+      <div class="titre-cadre">INSPECTION</div>
+      <div id="contenu-detail"></div>
     </aside>
   </main>
-  <footer>
+  <footer class="cadre">
     <form id="intention">
-      <input id="texte-intention" placeholder="Une intention pour les agents : « Je veux une brique qui… »" autocomplete="off">
-      <button type="submit">Confier aux agents</button>
+      <span class="invite">INTENTION&nbsp;&gt;</span>
+      <input id="texte-intention" placeholder="décrivez ce que le système doit réaliser…" autocomplete="off" spellcheck="false">
+      <button type="submit">TRANSMETTRE</button>
       <span id="etat-intention"></span>
     </form>
     <div class="journal-tete">
-      <h3>Journal</h3>
-      <label><input type="checkbox" id="filtre-brique"> seulement la brique ouverte</label>
+      <span class="titre-cadre">JOURNAL DU NOYAU</span>
+      <label><input type="checkbox" id="filtre-brique"> brique inspectée seulement</label>
     </div>
     <ol id="journal"></ol>
   </footer>
