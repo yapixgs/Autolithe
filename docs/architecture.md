@@ -66,9 +66,9 @@ ses **outils autorisés** (liste blanche) et le **schéma imposé de son résult
 |---|---|---|---|
 | Architecte | découper une intention en arbre de briques : contrats, gabarits, assemblage, critères | lecture | ✅ (v0) |
 | Codeur | **remplir les zones libres** d'une brique selon son gabarit et son contrat (le noyau crée la brique) | écriture dans sa brique, dans le gabarit | ✅ |
-| Relecteur sécurité | failles, droits, secrets, entrées non vérifiées | lecture | ⏳ |
-| Relecteur architecture & format | gabarit, contrat, cohérence avec l'assemblage | lecture | ⏳ |
-| Relecteur tests | couverture, cas limites, critères | lecture, exécution | ⏳ |
+| Relecteur sécurité | failles, droits, secrets, entrées non vérifiées | lecture | ✅ |
+| Relecteur architecture & format | gabarit, contrat, cohérence avec l'assemblage | lecture | ✅ |
+| Relecteur tests | couverture, cas limites, critères | lecture, exécution | ✅ |
 | Relecteurs performance, documentation | | lecture | ⏳ |
 | Réparateur | diagnostiquer une panne et proposer une nouvelle version | lecture, écriture dans la brique en cause | ⏳ |
 

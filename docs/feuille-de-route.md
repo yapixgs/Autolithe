@@ -22,7 +22,7 @@ vérification **isolée en conteneur**, bac à sable WebAssembly, atelier (MCP),
 - Type `web` et son gabarit `web-rust`, servi par le pupitre sur `/b/<brique>/` ✅
 - Éditeur du graphe (nœuds = briques, fils = tuyaux et topics).
 
-### J2 — Le comité de relecture
+### J2 — Le comité de relecture ✅
 - Agents relecteurs : sécurité, architecture & format, tests.
 - Topic `brique.a_relire`, verdicts au format imposé, publication seulement si tous acceptent.
 - **Démo** : une brique avec une faille est refusée par le relecteur sécurité, le codeur corrige.

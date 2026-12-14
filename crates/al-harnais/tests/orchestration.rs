@@ -140,7 +140,7 @@ fn racine() -> (tempfile::TempDir, Atelier) {
     std::fs::write(d.path().join("README.md"), "# noyau\n").unwrap();
     gabarit_d_essai(d.path());
     let depot = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../briques");
-    for agent in ["architecte", "developpeur"] {
+    for agent in ["architecte", "developpeur", "relecteur-securite"] {
         let cible = d.path().join("briques").join(agent);
         std::fs::create_dir_all(&cible).unwrap();
         for f in std::fs::read_dir(depot.join(agent)).unwrap() {
@@ -466,4 +466,55 @@ fn un_code_mal_range_est_refuse_puis_corrige() {
         std::fs::read_to_string(d.path().join("briques/notes/src/lib.rs")).unwrap(),
         bien
     );
+}
+
+/// J2 : le comité refuse une brique vérifiée ; ses remarques reviennent au
+/// codeur, qui corrige ; au 2e passage le comité accepte.
+#[test]
+fn le_comite_refuse_puis_accepte() {
+    let (_d, atelier) = racine();
+    let mut modeles = Modeles::default();
+    modeles.script("architecte", vec![rendre(&plan("notes"))]);
+    let vus_codeur = modeles.script(
+        "developpeur",
+        vec![rendre(&rendu_dev("notes")), rendre(&rendu_dev("notes"))],
+    );
+    let refus = json!({
+        "verdict": "refuse",
+        "resume": "Une entrée vide fait paniquer la brique.",
+        "problemes": [{
+            "gravite": "bloquant",
+            "fichier": "src/lib.rs",
+            "ligne": 12,
+            "description": "unwrap sur une entrée vide",
+            "correction": "rendre une erreur au lieu de paniquer",
+        }],
+    });
+    let accord = json!({"verdict": "accepte", "resume": "Rien à signaler.", "problemes": []});
+    let vus_relecteur = modeles.script("relecteur-securite", vec![rendre(&refus), rendre(&accord)]);
+
+    let mut comite = autorises();
+    comite.push("relecteur-securite".into());
+    let bilan = demander(&atelier, &mut modeles, &comite, "x").unwrap();
+    assert_eq!(bilan["reussie"], true, "{bilan}");
+    assert_eq!(bilan["taches"][0]["essais"], 2);
+
+    // Le relecteur n'a que des outils de lecture.
+    let outils = &vus_relecteur.borrow()[0].1;
+    assert!(
+        !outils.iter().any(|o| o == "brique_ecrire_fichier"),
+        "{outils:?}"
+    );
+    // Au 2e essai, le codeur a reçu la remarque du relecteur.
+    let mission = &vus_codeur.borrow()[1].0[1].contenu;
+    assert!(mission.contains("unwrap sur une entrée vide"), "{mission}");
+    let tous: Vec<String> = atelier
+        .journal()
+        .lire(None, 1000)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.topic)
+        .collect();
+    assert_eq!(tous.iter().filter(|t| *t == "brique.a_relire").count(), 2);
+    assert_eq!(tous.iter().filter(|t| *t == "relecture.rendue").count(), 2);
 }

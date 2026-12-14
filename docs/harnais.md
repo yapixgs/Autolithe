@@ -21,7 +21,9 @@ tache.assignee ───► developpeur (écoute tache.assignee)
                        │ crée / écrit la brique, la vérifie, l'essaie, rend son résultat
                        ▼
                     le NOYAU revérifie lui-même la brique (boucle complète, isolée)
-                       ├─ réussie ──► tache.terminee
+                       ├─ réussie ──► brique.a_relire : le COMITÉ (tous les agents qui écoutent)
+                       │                 ├─ tous acceptent ──► tache.terminee
+                       │                 └─ un refus ──► ses remarques reviennent au codeur
                        └─ échouée ──► tache.reprise : nouvel essai avec le rapport (3 essais)
                                        puis tache.echouee + intention.echouee
                     intention.realisee
@@ -31,6 +33,16 @@ L'orchestrateur réveille l'agent qui **écoute** le topic. Seuls les agents lis
 `agents` de `modeles.toml` sont réveillés (ajouter un agent passe par une PR humaine), et deux
 agents ne peuvent pas écouter le même topic. Remplacer l'architecte, c'est remplacer son nom dans
 cette liste par une autre brique agent qui écoute `intention.recue`.
+
+## Le comité de relecture
+
+Une brique vérifiée n'est pas encore acceptée : elle passe devant **tous** les agents qui écoutent
+`brique.a_relire` — aujourd'hui `relecteur-securite`, `relecteur-format` (architecture et
+format) et `relecteur-tests`. Chacun lit la brique **sans rien pouvoir modifier** et rend un
+verdict au format imposé : `accepte` ou `refuse`, avec ses problèmes (gravité, fichier, ligne,
+description, correction). Chaque verdict est publié (`relecture.rendue`). Un seul refus, ou un
+relecteur qui ne rend rien, renvoie la tâche au codeur avec les remarques (même compte d'essais
+que les échecs de vérification).
 
 ## Un agent = une brique de genre `agent`
 
