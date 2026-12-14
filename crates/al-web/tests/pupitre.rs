@@ -62,7 +62,10 @@ fn api_du_pupitre() {
             "accueil",
             "architecte",
             "bonjour",
-            "developpeur"
+            "developpeur",
+            "relecteur-format",
+            "relecteur-securite",
+            "relecteur-tests"
         ]
     );
     assert!(systeme["liens"].as_array().unwrap().contains(

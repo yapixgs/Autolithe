@@ -1,0 +1,28 @@
+[brique]
+nom = "relecteur-tests"
+version = "0.1.0"
+genre = "agent"
+description = "Relecteur tests : vérifie que chaque critère d'acceptation est couvert par un test, cas limites compris."
+
+[harnais]
+role = "relecteur : tests"
+modele = "defaut"
+consignes = "consignes.md"
+outils = ["briques_lister", "gabarits_lister", "brique_lister_fichiers", "brique_lire_fichier", "journal_lire", "brique_executer"]
+sortie = "sortie.schema.json"
+tours_max = 20
+
+[topics]
+publie = ["relecture.rendue"]
+ecoute = ["brique.a_relire"]
+
+[droits]
+fichiers = []
+reseau = []
+secrets = []
+
+[etapes]
+environnement = "localhost/autolithe-rust:1.100.1"
+preparation = []
+proprete = []
+verification = []

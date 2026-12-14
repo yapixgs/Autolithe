@@ -31,6 +31,64 @@ fn agents(atelier: &Atelier, autorises: &[String]) -> Result<Vec<Agent>, String>
         .collect()
 }
 
+/// Tous les agents qui écoutent `topic` : le comité de relecture.
+fn agents_pour<'a>(agents: &'a [Agent], topic: &str) -> Vec<&'a Agent> {
+    let publie = Topic::publie(topic).expect("topic du noyau valide");
+    agents
+        .iter()
+        .filter(|a| {
+            a.manifeste
+                .topics
+                .ecoute
+                .iter()
+                .any(|m| Topic::motif(m).is_ok_and(|m| m.capte(&publie)))
+        })
+        .collect()
+}
+
+/// Le comité relit la brique vérifiée : chaque relecteur rend un verdict au
+/// format imposé. Rend `None` si tous acceptent, sinon les relectures, qui
+/// reviennent au codeur.
+fn relire(
+    atelier: &Atelier,
+    fabrique: &mut dyn Fabrique,
+    comite: &[&Agent],
+    tache: &Value,
+    resultat: &Value,
+) -> Result<Option<Value>, String> {
+    if comite.is_empty() {
+        return Ok(None);
+    }
+    let journal = atelier.journal();
+    let brique = champ(tache, "brique")?;
+    publier(
+        journal,
+        "brique.a_relire",
+        "orchestrateur",
+        &json!({"brique": brique, "tache": tache}),
+    )?;
+    let mut refus = Vec::new();
+    for relecteur in comite {
+        let mission = json!({"tache": tache, "brique": brique, "travail_du_codeur": resultat});
+        let mut modele = fabrique.modele(relecteur)?;
+        let verdict = match agent::executer(atelier, relecteur, modele.as_mut(), &mission) {
+            Ok(v) => v,
+            // Un relecteur qui ne rend rien n'accepte pas.
+            Err(e) => json!({"verdict": "refuse", "resume": e, "problemes": []}),
+        };
+        publier(
+            journal,
+            "relecture.rendue",
+            &relecteur.nom,
+            &json!({"brique": brique, "verdict": verdict}),
+        )?;
+        if verdict["verdict"] != "accepte" {
+            refus.push(json!({"relecteur": relecteur.nom, "verdict": verdict}));
+        }
+    }
+    Ok((!refus.is_empty()).then(|| json!({"relectures_refusees": refus})))
+}
+
 /// L'agent qui écoute `topic`. Deux agents sur le même topic sont une erreur :
 /// on ne choisit pas au hasard qui travaille.
 fn agent_pour<'a>(agents: &'a [Agent], topic: &str) -> Result<&'a Agent, String> {
@@ -58,6 +116,28 @@ fn champ<'a>(tache: &'a Value, nom: &str) -> Result<&'a str, String> {
         .ok_or_else(|| format!("tâche sans champ `{nom}` : {tache}"))
 }
 
+/// Prépare la brique d'une tâche. Une tâche ne vise jamais le noyau ni un agent
+/// (leur vérification passerait sans travail, et ils ne se modifient que par une
+/// PR humaine). La brique naît de son gabarit, créée par le noyau : le codeur ne
+/// choisit jamais la forme, il remplit l'intérieur. Rend la raison d'un refus.
+fn preparer_brique(atelier: &Atelier, tache: &Value) -> Result<Option<String>, String> {
+    let brique = champ(tache, "brique")?;
+    let gabarit = champ(tache, "gabarit")?;
+    Ok(match atelier.brique(brique) {
+        Ok((_, m)) => atelier.brique_modifiable(brique).err().or_else(|| {
+            (m.brique.gabarit.as_deref() != Some(gabarit)).then(|| {
+                format!(
+                    "la brique `{brique}` suit le gabarit {:?}, pas `{gabarit}`",
+                    m.brique.gabarit
+                )
+            })
+        }),
+        Err(_) => atelier
+            .appeler("brique_creer", &json!({"nom": brique, "gabarit": gabarit}))
+            .err(),
+    })
+}
+
 /// Réalise `intention` : l'architecte produit un plan, le développeur réalise
 /// chaque tâche, le noyau vérifie chaque brique touchée. Rend le bilan.
 pub fn demander(
@@ -71,6 +151,7 @@ pub fn demander(
     // Les deux rôles sont résolus avant tout travail.
     let architecte = agent_pour(&agents, "intention.recue")?;
     let developpeur = agent_pour(&agents, "tache.assignee")?;
+    let comite = agents_pour(&agents, "brique.a_relire");
     publier(
         journal,
         "intention.recue",
@@ -98,24 +179,7 @@ pub fn demander(
         let mut retour = Value::Null;
         let mut reussie = false;
         let mut essais = 0;
-        // Une tâche ne vise jamais le noyau ni un agent : leur vérification
-        // passerait sans travail, et ils ne se modifient que par une PR humaine.
-        // La brique naît de son gabarit, créée par le noyau : le codeur ne
-        // choisit jamais la forme, il remplit l'intérieur.
-        let gabarit = champ(tache, "gabarit")?;
-        let interdite = match atelier.brique(brique) {
-            Ok((_, m)) => atelier.brique_modifiable(brique).err().or_else(|| {
-                (m.brique.gabarit.as_deref() != Some(gabarit)).then(|| {
-                    format!(
-                        "la brique `{brique}` suit le gabarit {:?}, pas `{gabarit}`",
-                        m.brique.gabarit
-                    )
-                })
-            }),
-            Err(_) => atelier
-                .appeler("brique_creer", &json!({"nom": brique, "gabarit": gabarit}))
-                .err(),
-        };
+        let interdite = preparer_brique(atelier, tache)?;
         if let Some(raison) = interdite {
             retour = json!({"erreur": raison});
             essais = ESSAIS;
@@ -132,15 +196,20 @@ pub fn demander(
                 // Le noyau ne croit pas l'agent sur parole : il vérifie.
                 Ok(resultat) => match atelier.verifier(brique) {
                     Err(e) => json!({"erreur": e}),
+                    // Vérifiée : au tour du comité de relecture.
                     Ok(rapport) if rapport.reussi() => {
-                        reussie = true;
-                        publier(
-                            journal,
-                            "tache.terminee",
-                            "orchestrateur",
-                            &json!({"id": id, "resultat": resultat, "essais": essais}),
-                        )?;
-                        Value::Null
+                        if let Some(refus) = relire(atelier, fabrique, &comite, tache, &resultat)? {
+                            refus
+                        } else {
+                            reussie = true;
+                            publier(
+                                journal,
+                                "tache.terminee",
+                                "orchestrateur",
+                                &json!({"id": id, "resultat": resultat, "essais": essais}),
+                            )?;
+                            Value::Null
+                        }
                     }
                     Ok(rapport) => serde_json::to_value(&rapport).expect("un rapport se sérialise"),
                 },

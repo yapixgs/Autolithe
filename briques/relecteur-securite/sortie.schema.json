@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "accepte",
+        "refuse"
+      ]
+    },
+    "resume": {
+      "type": "string",
+      "description": "Le verdict en une ou deux phrases."
+    },
+    "problemes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "gravite": {
+            "type": "string",
+            "enum": [
+              "bloquant",
+              "important",
+              "mineur"
+            ]
+          },
+          "fichier": {
+            "type": "string"
+          },
+          "ligne": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "correction": {
+            "type": "string",
+            "description": "Ce que le codeur doit changer."
+          }
+        },
+        "required": [
+          "gravite",
+          "fichier",
+          "description",
+          "correction"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "verdict",
+    "resume",
+    "problemes"
+  ],
+  "additionalProperties": false
+}

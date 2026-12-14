@@ -12,6 +12,7 @@ publie = [
   "intention.recue", "intention.realisee", "intention.echouee",
   "tache.assignee", "tache.terminee", "tache.reprise", "tache.echouee",
   "agent.demarre", "agent.action", "agent.termine", "agent.abandon",
+  "brique.a_relire",
 ]
 ecoute = []
 
